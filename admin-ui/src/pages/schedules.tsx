@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useUncertain } from "@/api/context";
 import { SCHEDULES, useRunNow, useScheduleRuns, useSchedules } from "@/api/schedules";
 import type { ScheduleInfo, ScheduleRunInfo } from "@/api/types";
+import { LoadMore, type Notice, NoticeAlert } from "@/components/data";
 import { Page, PageHeader } from "@/components/layout";
 import { AutoRefreshSwitch, formatDuration } from "@/components/refresh";
 import { ErrorState, Loading, PausedBanner } from "@/components/states";
@@ -12,7 +13,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
-import { type Text, formatDateTime, t as translate, useT } from "@/i18n";
+import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from "@/components/ui/misc";
+import { formatDateTime, t as translate, useT } from "@/i18n";
 import { interval, useAutoRefresh, useVisible } from "@/lib/refresh";
 import { failure, useMounted } from "@/pages/system/shared";
 
@@ -47,7 +49,7 @@ export function SchedulesPage() {
   const runNow = useRunNow();
   const mounted = useMounted();
   const uncertain = useUncertain(SCHEDULES);
-  const [notice, setNotice] = useState<{ variant: "default" | "destructive"; text: Text } | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   if (list.isLoading) return <Loading />;
   if (!list.data) return <ErrorState error={list.error} />;
   const { data, scheduler, workers, canManage } = list.data;
@@ -68,37 +70,32 @@ export function SchedulesPage() {
       {!scheduler.enabled && <Alert>{t("schedules.off")}</Alert>}
       {!workers && <Alert>{t("schedules.noWorkers")}</Alert>}
       <PausedBanner scope={SCHEDULES} />
-      {notice && <Alert variant={notice.variant} role="status">{typeof notice.text === "function" ? notice.text() : notice.text}</Alert>}
-      <Card className="min-w-0 overflow-x-auto">
-        <table className="w-full text-sm" aria-label={t("nav.schedules")}>
-          <thead className="border-b border-border text-left text-muted-foreground">
+      <NoticeAlert notice={notice} />
+      <Card className="min-w-0 overflow-hidden">
+        <Table aria-label={t("nav.schedules")}>
+          <TableHeader>
             <tr>
-              <th className="p-3 font-medium">{t("schedules.col.name")}</th>
-              <th className="p-3 font-medium">{t("schedules.col.action")}</th>
-              <th className="p-3 font-medium">{t("schedules.col.next")}</th>
-              <th className="p-3 font-medium">{t("schedules.col.last")}</th>
-              {canManage && <th className="p-3 font-medium"><span className="sr-only">{t("queue.col.actions")}</span></th>}
+              <TableHead>{t("schedules.col.name")}</TableHead>
+              <TableHead>{t("schedules.col.action")}</TableHead>
+              <TableHead>{t("schedules.col.next")}</TableHead>
+              <TableHead>{t("schedules.col.last")}</TableHead>
+              {canManage && <TableHead><span className="sr-only">{t("queue.col.actions")}</span></TableHead>}
             </tr>
-          </thead>
-          <tbody>
-            {data.length === 0 && (
-              <tr><td colSpan={5} className="p-6 text-center text-muted-foreground">{t("schedules.none")}</td></tr>
-            )}
+          </TableHeader>
+          <TableBody>
+            {data.length === 0 && <TableEmpty colSpan={canManage ? 5 : 4}>{t("schedules.none")}</TableEmpty>}
             {data.map((s) => (
-              <tr key={s.name} className="border-b border-border last:border-0 align-top">
-                <td className="p-3">
-                  <button type="button" onClick={() => setOpen(s.name)}
-                    className="text-left font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                    {s.name}
-                  </button>
+              <TableRow key={s.name} className="align-top">
+                <TableCell>
+                  <Button variant="link" size="inline" onClick={() => setOpen(s.name)}>{s.name}</Button>
                   <div className="text-xs text-muted-foreground">{s.rule}</div>
-                </td>
-                <td className="p-3">
+                </TableCell>
+                <TableCell>
                   {s.action.kind === "job" ? <span className="font-mono text-xs">{s.action.jobKind}</span> : t("schedules.task")}
                   {s.withoutOverlapping && <div className="text-xs text-muted-foreground">{t("schedules.noOverlap")}</div>}
-                </td>
-                <td className="p-3">{when(s.nextAt)}</td>
-                <td className="max-w-sm p-3">
+                </TableCell>
+                <TableCell>{when(s.nextAt)}</TableCell>
+                <TableCell className="max-w-sm">
                   {s.last ? (
                     <div className="flex flex-col gap-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -110,18 +107,18 @@ export function SchedulesPage() {
                       {s.last.error && <div className="break-words text-muted-foreground">{s.last.error}</div>}
                     </div>
                   ) : <span className="text-muted-foreground">{t("schedules.never")}</span>}
-                </td>
+                </TableCell>
                 {canManage && (
-                  <td className="p-3 text-right">
+                  <TableCell className="text-right">
                     <Button size="sm" variant="outline" disabled={runNow.isPending || uncertain} onClick={() => setConfirm(s)}>
                       {t("schedules.runNow")}
                     </Button>
-                  </td>
+                  </TableCell>
                 )}
-              </tr>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </Card>
       <RunsDialog name={open} onClose={() => setOpen(null)} />
       <Dialog open={confirm !== null} onClose={() => setConfirm(null)} title={t("schedules.confirm", { name: confirm?.name ?? "" })}>
@@ -167,11 +164,7 @@ function RunsDialog({ name, onClose }: { name: string | null; onClose: () => voi
           ))}
         </ul>
       )}
-      {runs.hasNextPage && (
-        <Button variant="outline" className="self-center" disabled={runs.isFetchingNextPage} onClick={() => void runs.fetchNextPage()}>
-          {t("audit.more")}
-        </Button>
-      )}
+      <LoadMore query={runs} className="p-0" />
     </Dialog>
   );
 }

@@ -1,13 +1,14 @@
 // The audit log (auditors: `audit.view_all`) and a record's history.
-import { type FormEvent, useState } from "react";
+import { useState } from "react";
 import { type AuditFilters, useAuditLog, useHistory } from "@/api/audit";
 import { AuditEntries } from "@/components/audit";
+import { FilterField, FilterForm, LoadMore } from "@/components/data";
 import { Page, PageHeader } from "@/components/layout";
 import { ErrorState, Loading } from "@/components/states";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input, Label } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { useT } from "@/i18n";
 
 const FIELDS = ["event", "subject_type", "subject_key", "actor"] as const;
@@ -20,8 +21,7 @@ export function AuditLogPage() {
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [filters, setFilters] = useState<AuditFilters>({});
   const log = useAuditLog(filters);
-  const apply = (e: FormEvent) => {
-    e.preventDefault();
+  const apply = () => {
     setFilters({
       event: draft.event || undefined,
       subject_type: draft.subject_type || undefined,
@@ -35,41 +35,25 @@ export function AuditLogPage() {
   return (
     <Page>
       <PageHeader title={t("nav.audit")} description={t("audit.description")} eyebrow={t("nav.system")} />
-      <Card>
-        <CardContent className="p-4">
-          <form className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={apply}>
-            {FIELDS.map((name) => (
-              <div key={name} className="flex min-w-0 flex-col gap-1.5">
-                <Label htmlFor={`audit-${name}`}>{t(`audit.filter.${name}`)}</Label>
-                <Input id={`audit-${name}`} value={draft[name] ?? ""} inputMode={name === "actor" ? "numeric" : undefined}
-                  onChange={(e) => setDraft({ ...draft, [name]: e.target.value })} />
-              </div>
-            ))}
-            {(["from", "to"] as const).map((name) => (
-              <div key={name} className="flex min-w-0 flex-col gap-1.5">
-                <Label htmlFor={`audit-${name}`}>{t(`audit.filter.${name}`)}</Label>
-                <Input id={`audit-${name}`} type="datetime-local" value={draft[name] ?? ""}
-                  onChange={(e) => setDraft({ ...draft, [name]: e.target.value })} />
-              </div>
-            ))}
-            <div className="flex items-end gap-2">
-              <Button type="submit">{t("audit.apply")}</Button>
-              <Button type="button" variant="outline" onClick={() => { setDraft({}); setFilters({}); }}>{t("audit.reset")}</Button>
-            </div>
-          </form>
-        </CardContent>
+      <Card className="min-w-0 overflow-hidden">
+        <FilterForm onApply={apply} onReset={() => { setDraft({}); setFilters({}); }}>
+          {FIELDS.map((name) => (
+            <FilterField key={name} id={`audit-${name}`} label={t(`audit.filter.${name}`)}>
+              <Input id={`audit-${name}`} value={draft[name] ?? ""} inputMode={name === "actor" ? "numeric" : undefined}
+                onChange={(e) => setDraft({ ...draft, [name]: e.target.value })} />
+            </FilterField>
+          ))}
+          {(["from", "to"] as const).map((name) => (
+            <FilterField key={name} id={`audit-${name}`} label={t(`audit.filter.${name}`)}>
+              <Input id={`audit-${name}`} type="datetime-local" value={draft[name] ?? ""}
+                onChange={(e) => setDraft({ ...draft, [name]: e.target.value })} />
+            </FilterField>
+          ))}
+        </FilterForm>
+        {log.isLoading ? <Loading /> : log.error && !log.data ? <ErrorState error={log.error} /> : <AuditEntries entries={entries} />}
+        {log.error && log.data && <Alert variant="destructive" className="m-3">{log.error.message}</Alert>}
+        <LoadMore query={log} className="border-t border-border" />
       </Card>
-      {log.isLoading ? <Loading /> : log.error && !log.data ? <ErrorState error={log.error} /> : (
-        <Card className="min-w-0 overflow-hidden">
-          <AuditEntries entries={entries} />
-        </Card>
-      )}
-      {log.error && log.data && <Alert variant="destructive">{log.error.message}</Alert>}
-      {log.hasNextPage && (
-        <Button variant="outline" className="self-center" disabled={log.isFetchingNextPage} onClick={() => void log.fetchNextPage()}>
-          {t("audit.more")}
-        </Button>
-      )}
     </Page>
   );
 }
@@ -95,13 +79,7 @@ export function RecordHistory({ slug, recordKey }: { slug: string; recordKey: st
             <AuditEntries entries={entries} showSubject={false} />
           )}
           {history.error && history.data && <Alert variant="destructive" className="m-3">{history.error.message}</Alert>}
-          {history.hasNextPage && (
-            <div className="flex justify-center p-3">
-              <Button variant="outline" size="sm" disabled={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>
-                {t("audit.more")}
-              </Button>
-            </div>
-          )}
+          <LoadMore query={history} />
         </CardContent>
       )}
     </Card>

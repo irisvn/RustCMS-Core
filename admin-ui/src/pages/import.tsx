@@ -13,6 +13,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NativeSelect } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/misc";
 import { errorText, issueText, show, type Text, useT } from "@/i18n";
 
 function reason(t: ReturnType<typeof useT>, code: string): string {
@@ -29,26 +30,26 @@ function Report({ issues, labels }: { issues: RowIssue[]; labels: Record<string,
   const t = useT();
   if (issues.length === 0) return null;
   return (
-    <div className="max-w-full overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead className="border-b border-border text-left text-xs text-muted-foreground">
+    <div className="min-w-0">
+      <Table>
+        <TableHeader>
           <tr>
-            <th scope="col" className="p-2 font-medium">{t("import.row")}</th>
-            <th scope="col" className="p-2 font-medium">{t("import.field")}</th>
-            <th scope="col" className="p-2 font-medium">{t("import.problem")}</th>
+            <TableHead>{t("import.row")}</TableHead>
+            <TableHead>{t("import.field")}</TableHead>
+            <TableHead>{t("import.problem")}</TableHead>
           </tr>
-        </thead>
-        <tbody>
+        </TableHeader>
+        <TableBody>
           {issues.map((issue, i) => (
-            <tr key={`${issue.row}-${i}`} className="border-b border-border last:border-0">
-              <td className="p-2 tabular-nums">{issue.row}</td>
-              <td className="p-2">{issue.field ? (labels[issue.field] ?? issue.field) : "—"}</td>
-              <td className="p-2">{issueText({ code: issue.code, params: issue.params }, issue.message)}</td>
-            </tr>
+            <TableRow key={`${issue.row}-${i}`}>
+              <TableCell className="tabular-nums">{issue.row}</TableCell>
+              <TableCell>{issue.field ? (labels[issue.field] ?? issue.field) : "—"}</TableCell>
+              <TableCell>{issueText({ code: issue.code, params: issue.params }, issue.message)}</TableCell>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
-      {issues.length >= 1000 && <p className="p-2 text-xs text-muted-foreground">{t("import.more")}</p>}
+        </TableBody>
+      </Table>
+      {issues.length >= 1000 && <p className="p-3 text-xs text-muted-foreground">{t("import.more")}</p>}
     </div>
   );
 }
@@ -148,18 +149,18 @@ export function ImportPage({ slug }: { slug: string }) {
       {uploaded && !started && (
         <Card>
           <CardContent className="flex flex-col gap-4 pt-5">
-            <table className="w-full text-sm">
-              <thead className="border-b border-border text-left text-xs text-muted-foreground">
+            <Table>
+              <TableHeader>
                 <tr>
-                  <th scope="col" className="p-2 font-medium">{t("import.column")}</th>
-                  <th scope="col" className="p-2 font-medium">{t("import.field")}</th>
+                  <TableHead>{t("import.column")}</TableHead>
+                  <TableHead>{t("import.field")}</TableHead>
                 </tr>
-              </thead>
-              <tbody>
+              </TableHeader>
+              <TableBody>
                 {uploaded.header.map((column) => (
-                  <tr key={column} className="border-b border-border last:border-0">
-                    <td className="p-2 font-mono text-xs">{column}</td>
-                    <td className="p-2">
+                  <TableRow key={column}>
+                    <TableCell className="font-mono text-xs">{column}</TableCell>
+                    <TableCell>
                       <NativeSelect
                         aria-label={column}
                         value={mapping[column] ?? ""}
@@ -177,11 +178,11 @@ export function ImportPage({ slug }: { slug: string }) {
                           </option>
                         ))}
                       </NativeSelect>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" disabled={previewImport.isPending || Object.keys(mapping).length === 0} onClick={() => void check()}>
                 {t("import.preview")}

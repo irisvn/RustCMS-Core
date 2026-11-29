@@ -21,6 +21,8 @@ const buttonVariants = cva(
         sm: "h-8 rounded-md px-3 text-xs",
         lg: "h-10 rounded-md px-6",
         icon: "size-9",
+        // Text in a cell or a line (with `link`): no box, wraps.
+        inline: "h-auto whitespace-normal p-0 text-left focus-visible:ring-offset-0",
       },
     },
     defaultVariants: { variant: "default", size: "default" },

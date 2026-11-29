@@ -15,10 +15,11 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog } from "@/components/ui/dialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from "@/components/ui/misc";
+import { CardFooter, Pager } from "@/components/data";
 import { Cell, columnClass } from "@/renderers/table";
 import { ActionNoticeView, RecordActions, useActionRunner } from "@/components/actions";
 import { useUncertain } from "@/api/context";
-import { cn } from "@/lib/utils";
 import { isInput, isLayout } from "@/schema/form";
 import type { JsonValue } from "@/api/types";
 import { useT } from "@/i18n";
@@ -102,22 +103,21 @@ function HasManySection({ parent, record, relation }: SectionProps) {
         ) : schema.error || records.error ? (
           <ErrorState error={schema.error ?? records.error} />
         ) : (
-          <div className="max-w-full overflow-x-auto">
-            <table className="w-full text-sm" aria-labelledby={titleId}>
-              <thead className="border-b border-border bg-muted/40 text-left text-xs text-muted-foreground">
+          <Table aria-labelledby={titleId}>
+              <TableHeader>
                 <tr>
-                  {columns.map((c) => <th key={c.name} scope="col" className={cn("p-3 font-medium", columnClass(c))}>{c.label}</th>)}
-                  <th className="p-3"><span className="sr-only">{t("relation.open")}</span></th>
+                  {columns.map((c) => <TableHead key={c.name} className={columnClass(c)}>{c.label}</TableHead>)}
+                  <TableHead><span className="sr-only">{t("relation.open")}</span></TableHead>
                 </tr>
-              </thead>
-              <tbody>
+              </TableHeader>
+              <TableBody>
                 {(records.data?.data ?? []).length === 0 && (
-                  <tr><td colSpan={columns.length + 1} className="p-6 text-center text-muted-foreground">{t("relation.empty")}</td></tr>
+                  <TableEmpty colSpan={columns.length + 1}>{t("relation.empty")}</TableEmpty>
                 )}
                 {(records.data?.data ?? []).map((row) => (
-                  <tr key={row.key} className="border-b border-border last:border-0">
-                    {columns.map((c) => <td key={c.name} className={cn("p-3", columnClass(c))}><Cell column={c} record={row} /></td>)}
-                    <td className="p-3 text-right">
+                  <TableRow key={row.key}>
+                    {columns.map((c) => <TableCell key={c.name} className={columnClass(c)}><Cell column={c} record={row} /></TableCell>)}
+                    <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1">
                         {!paused && !row.trashed && schema.data && !compatibility(schema.data).readOnly && (
                           <RecordActions actions={schema.data?.table.actions ?? []} record={row} disabled={actions.pending || records.isPlaceholderData}
@@ -129,21 +129,17 @@ function HasManySection({ parent, record, relation }: SectionProps) {
                           </Link>
                         )}
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TableBody>
+          </Table>
         )}
         {meta && meta.lastPage > 1 && (
-          <div className="flex items-center justify-between border-t border-border p-3 text-sm">
+          <CardFooter>
             <span className="text-muted-foreground">{t("relation.page", { page: meta.page, last: meta.lastPage })}</span>
-            <div className="flex gap-2">
-              <button type="button" className={buttonVariants({ size: "sm", variant: "outline" })} disabled={page <= 1} onClick={() => setPage(page - 1)}>{t("list.previous")}</button>
-              <button type="button" className={buttonVariants({ size: "sm", variant: "outline" })} disabled={page >= meta.lastPage} onClick={() => setPage(page + 1)}>{t("list.next")}</button>
-            </div>
-          </div>
+            <Pager page={page} lastPage={meta.lastPage} onPage={setPage} />
+          </CardFooter>
         )}
       </CardContent>
     </Card>
@@ -256,9 +252,8 @@ function ManySection({ parent, record, relation }: SectionProps) {
         ) : schema.error || records.error ? (
           <ErrorState error={schema.error ?? records.error} />
         ) : (
-          <div className="max-w-full overflow-x-auto">
-            <table className="w-full text-sm" aria-labelledby={titleId}>
-              <thead className="border-b border-border bg-muted/40 text-left text-xs text-muted-foreground">
+          <Table aria-labelledby={titleId}>
+              <TableHeader>
                 <tr>
                   {relation.detach && (
                     <th className="w-10 p-3">
@@ -269,29 +264,29 @@ function ManySection({ parent, record, relation }: SectionProps) {
                       />
                     </th>
                   )}
-                  {columns.map((c) => <th key={c.name} scope="col" className={cn("p-3 font-medium", columnClass(c))}>{c.label}</th>)}
-                  {pivot.map((p) => <th key={`pivot-${p.name}`} scope="col" className="p-3 font-medium">{p.label}</th>)}
-                  <th className="p-3"><span className="sr-only">{t("relation.open")}</span></th>
+                  {columns.map((c) => <TableHead key={c.name} className={columnClass(c)}>{c.label}</TableHead>)}
+                  {pivot.map((p) => <TableHead key={`pivot-${p.name}`}>{p.label}</TableHead>)}
+                  <TableHead><span className="sr-only">{t("relation.open")}</span></TableHead>
                 </tr>
-              </thead>
-              <tbody>
+              </TableHeader>
+              <TableBody>
                 {rows.length === 0 && (
-                  <tr><td colSpan={columns.length + pivot.length + 2} className="p-6 text-center text-muted-foreground">{t("relation.empty")}</td></tr>
+                  <TableEmpty colSpan={columns.length + pivot.length + 2}>{t("relation.empty")}</TableEmpty>
                 )}
                 {rows.map((row) => (
-                  <tr key={row.key} className="border-b border-border last:border-0">
+                  <TableRow key={row.key}>
                     {relation.detach && (
-                      <td className="p-3">
+                      <TableCell>
                         <Checkbox
                           aria-label={t("relation.selectRow", { record: row.title ?? row.key })}
                           checked={selected.has(row.key)}
                           onChange={(e) => setSelected(toggle(selected, row.key, e.target.checked))}
                         />
-                      </td>
+                      </TableCell>
                     )}
-                    {columns.map((c) => <td key={c.name} className={cn("p-3", columnClass(c))}><Cell column={c} record={row} /></td>)}
-                    {pivot.map((p) => <td key={`pivot-${p.name}`} className="p-3">{pivotText(records.data?.pivot?.[row.key]?.[p.name])}</td>)}
-                    <td className="p-3 text-right whitespace-nowrap">
+                    {columns.map((c) => <TableCell key={c.name} className={columnClass(c)}><Cell column={c} record={row} /></TableCell>)}
+                    {pivot.map((p) => <TableCell key={`pivot-${p.name}`}>{pivotText(records.data?.pivot?.[row.key]?.[p.name])}</TableCell>)}
+                    <TableCell className="whitespace-nowrap text-right">
                       {relation.pivotForm && (
                         <Button size="sm" variant="ghost" aria-label={`${t("relation.editLink")}: ${row.title ?? row.key}`} onClick={() => setEditing(row.key)}>
                           <Pencil />
@@ -306,21 +301,17 @@ function ManySection({ parent, record, relation }: SectionProps) {
                           {t("action.view")}
                         </Link>
                       )}
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TableBody>
+          </Table>
         )}
         {meta && meta.lastPage > 1 && (
-          <div className="flex items-center justify-between border-t border-border p-3 text-sm">
+          <CardFooter>
             <span className="text-muted-foreground">{t("relation.page", { page: meta.page, last: meta.lastPage })}</span>
-            <div className="flex gap-2">
-              <button type="button" className={buttonVariants({ size: "sm", variant: "outline" })} disabled={page <= 1} onClick={() => setPage(page - 1)}>{t("list.previous")}</button>
-              <button type="button" className={buttonVariants({ size: "sm", variant: "outline" })} disabled={page >= meta.lastPage} onClick={() => setPage(page + 1)}>{t("list.next")}</button>
-            </div>
-          </div>
+            <Pager page={page} lastPage={meta.lastPage} onPage={setPage} />
+          </CardFooter>
         )}
       </CardContent>
 
