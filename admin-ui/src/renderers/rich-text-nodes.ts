@@ -269,7 +269,7 @@ export const RichCallout = Node.create({
             // never wrap one.
             let nested = false;
             state.doc.nodesBetween(range.start, range.end, (n) => {
-              if (n.type.name === "table" || n.type.name === "callout" || (n.isBlock && n.type.name.startsWith("app."))) nested = true;
+              if (["table", "callout", "mathBlock"].includes(n.type.name) || (n.isBlock && n.type.name.startsWith("app."))) nested = true;
               return !nested;
             });
             if (nested) return false;

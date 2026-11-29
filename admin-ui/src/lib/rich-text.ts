@@ -6,7 +6,10 @@
 // lowest version a document needs (`toDocument`). Version 3 adds underline,
 // superscript, subscript and the application's nodes (`app.*`): atoms whose
 // attributes are checked against the field's declarations (`richNodes`).
+// Version 4 adds formulas (`math` inside text, `mathBlock` on its own line):
+// atoms whose `latex` follows the formula language (`lib/math.ts`).
 import type { RichAttrSchema, RichNodeSchema } from "@/api/types";
+import { checkFormula } from "@/lib/math";
 
 export interface DocNode {
   type: string;
@@ -18,12 +21,12 @@ export interface DocNode {
 
 export interface RichDocument {
   type: "doc";
-  version: 1 | 2 | 3;
+  version: 1 | 2 | 3 | 4;
   content: DocNode[];
 }
 
 /** The newest version the editor reads and writes (it writes the lowest version a document needs). */
-export const DOCUMENT_VERSION = 3;
+export const DOCUMENT_VERSION = 4;
 
 /** The server's limits (`rustcms_admin::rich_text`). */
 export const LIMITS = { alt: 500, caption: 1000, tableRows: 50, tableColumns: 20 } as const;
@@ -36,8 +39,8 @@ export type ImageWidth = (typeof IMAGE_WIDTHS)[number];
 export const CALLOUT_TONES = ["info", "warn"] as const;
 export type CalloutTone = (typeof CALLOUT_TONES)[number];
 
-const BLOCKS = new Set(["paragraph", "heading", "bulletList", "orderedList", "listItem", "blockquote", "codeBlock", "horizontalRule", "image", "table", "embed", "callout"]);
-const INLINES = new Set(["text", "hardBreak"]);
+const BLOCKS = new Set(["paragraph", "heading", "bulletList", "orderedList", "listItem", "blockquote", "codeBlock", "horizontalRule", "image", "table", "embed", "callout", "mathBlock"]);
+const INLINES = new Set(["text", "hardBreak", "math"]);
 const MARKS = new Set(["bold", "italic", "strike", "code", "link", "underline", "superscript", "subscript"]);
 /** Marks only version 3 has. */
 const V3_MARKS = new Set(["underline", "superscript", "subscript"]);
@@ -109,6 +112,13 @@ function appNodeFits(n: DocNode, inline: boolean, r: Reading): boolean {
   return r.version >= 3 && !!decl && decl.inline === inline && n.content === undefined && n.text === undefined &&
     n.marks === undefined && checkAttrs(decl, n.attrs) !== null;
 }
+/** Whether `n` is a formula as documents hold it: only a `latex` the formula language accepts. */
+export function formulaFits(n: DocNode): boolean {
+  const keys = n.attrs ? Object.keys(n.attrs) : [];
+  return n.content === undefined && n.text === undefined && n.marks === undefined && keys.length === 1 && keys[0] === "latex" &&
+    typeof n.attrs?.latex === "string" && "tree" in checkFormula(n.attrs.latex);
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** `http(s)://` or `mailto:` without spaces or controls, at most 2,048 bytes (the server's rule). */
@@ -237,7 +247,7 @@ function holds(nodes: unknown, types: string[]): boolean {
 function blockAppInside(nodes: unknown): boolean {
   return Array.isArray(nodes) && nodes.some((n: DocNode) => {
     if (!n) return false;
-    if (isAppNode(n.type)) return true;
+    if (isAppNode(n.type) || n.type === "mathBlock") return true;
     const inner = CONTAINERS[n.type];
     return (inner === "blocks" || inner === "items") && blockAppInside(n.content);
   });
@@ -270,6 +280,7 @@ function editable(nodes: unknown, kind: "blocks" | "inline" | "items" | "text", 
     if (kind === "text" || kind === "inline") {
       if (n.type === "hardBreak") return kind === "inline";
       if (kind === "inline" && isAppNode(n.type)) return appNodeFits(n, true, r);
+      if (kind === "inline" && n.type === "math") return version >= 4 && formulaFits(n);
       if (n.type !== "text" || typeof n.text !== "string") return false;
       if (kind === "text") return !n.marks;
       const marks = (n.marks ?? []).map((m) => m.type);
@@ -279,6 +290,7 @@ function editable(nodes: unknown, kind: "blocks" | "inline" | "items" | "text", 
     if (kind === "items") return n.type === "listItem" && editable(n.content, "blocks", r);
     if (n.type === "listItem") return false;
     if (isAppNode(n.type)) return appNodeFits(n, false, r);
+    if (n.type === "mathBlock") return version >= 4 && formulaFits(n);
     // Version 2 nodes.
     if (n.type === "table") return version >= 2 && editableTable(n, r);
     if (n.type === "embed") return version >= 2 && n.content === undefined && validEmbed(n.attrs?.provider, n.attrs?.id);
@@ -301,13 +313,13 @@ function editable(nodes: unknown, kind: "blocks" | "inline" | "items" | "text", 
 
 /**
  * A stored document the editor can hold without losing anything, or null (the
- * value is then shown read-only and never rewritten). Versions 1 to 3; an
+ * value is then shown read-only and never rewritten). Versions 1 to 4; an
  * application node must be one of `nodes` (the field's) with valid attributes.
  */
 export function asDocument(value: unknown, nodes: readonly RichNodeSchema[] = []): RichDocument | null {
   if (!value || typeof value !== "object") return null;
   const doc = value as RichDocument;
-  return doc.type === "doc" && [1, 2, 3].includes(doc.version) && editable(doc.content, "blocks", reading(doc.version, nodes)) ? doc : null;
+  return doc.type === "doc" && [1, 2, 3, 4].includes(doc.version) && editable(doc.content, "blocks", reading(doc.version, nodes)) ? doc : null;
 }
 
 /**
@@ -357,7 +369,7 @@ function wellFormed(nodes: unknown, depth = 0): boolean {
 export function asShownDocument(value: unknown): RichDocument | null {
   if (!value || typeof value !== "object") return null;
   const doc = value as RichDocument;
-  return doc.type === "doc" && [1, 2, 3].includes(doc.version) && wellFormed(doc.content) ? doc : null;
+  return doc.type === "doc" && [1, 2, 3, 4].includes(doc.version) && wellFormed(doc.content) ? doc : null;
 }
 
 /** Cut to `max` code points, as the server counts. */
@@ -449,6 +461,10 @@ export function toDocument(editor: DocNode, apiPath: string, nodes: readonly Ric
       case "horizontalRule":
       case "hardBreak":
         return { type: n.type };
+      // Kept as written (the dialog checks it): the server refuses an invalid one with a message.
+      case "math":
+      case "mathBlock":
+        return { type: n.type, attrs: { latex: String(n.attrs?.latex ?? "") } };
       case "paragraph":
         return { type: "paragraph", content: children(n, true) };
       case "embed": {
@@ -482,21 +498,25 @@ export function toDocument(editor: DocNode, apiPath: string, nodes: readonly Ric
 }
 
 /**
- * The lowest version content needs: 3 with underline, superscript, subscript
- * or an application node; 2 with a table, an embed, a callout, an image
- * caption or width; else 1, which 0.9 still reads (a rollback, an older
- * reader of the same database).
+ * The lowest version content needs: 4 with a formula; 3 with underline,
+ * superscript, subscript or an application node; 2 with a table, an embed, a
+ * callout, an image caption or width; else 1, which 0.9 still reads (a
+ * rollback, an older reader of the same database).
  */
-export function lowestVersion(content: DocNode[]): 1 | 2 | 3 {
-  let version: 1 | 2 | 3 = 1;
+export function lowestVersion(content: DocNode[]): 1 | 2 | 3 | 4 {
+  let version: 1 | 2 | 3 | 4 = 1;
+  const at = (v: 2 | 3 | 4) => {
+    if (v > version) version = v;
+  };
   const visit = (list: DocNode[]) => {
     for (const n of list) {
-      if (isAppNode(n.type) || (n.marks ?? []).some((m) => V3_MARKS.has(m.type))) version = 3;
+      if (n.type === "math" || n.type === "mathBlock") at(4);
+      else if (isAppNode(n.type) || (n.marks ?? []).some((m) => V3_MARKS.has(m.type))) at(3);
       else if (
         ["table", "embed", "callout"].includes(n.type) ||
         (n.type === "image" && (n.attrs?.caption !== undefined || n.attrs?.width !== undefined))
-      ) version = Math.max(version, 2) as 1 | 2 | 3;
-      if (version === 3) return;
+      ) at(2);
+      if (version === 4) return;
       visit(n.content ?? []);
     }
   };
@@ -516,9 +536,9 @@ export function toEditor(doc: RichDocument, apiPath: string): DocNode {
   return { type: "doc", content: doc.content.length ? doc.content.map(node) : [{ type: "paragraph" }] };
 }
 
-/** Whether a document has no text, image, embed, table or application node (saved as "not set" when allowed). */
+/** Whether a document has no text, image, embed, table, formula or application node (saved as "not set" when allowed). */
 export function isEmptyDocument(doc: RichDocument): boolean {
   const has = (n: DocNode): boolean =>
-    ["image", "horizontalRule", "embed", "table"].includes(n.type) || isAppNode(n.type) || !!n.text || (n.content ?? []).some(has);
+    ["image", "horizontalRule", "embed", "table", "math", "mathBlock"].includes(n.type) || isAppNode(n.type) || !!n.text || (n.content ?? []).some(has);
   return !doc.content.some(has);
 }

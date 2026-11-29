@@ -133,7 +133,7 @@ export function appNodeExtensions(nodes: readonly RichNodeSchema[], onEdit: (pos
  * TipTap's `NodeViewWrapper` without its `style` attribute (the panel's
  * nodes render none): the wrapper ProseMirror drags.
  */
-function Wrapper({ tag, className, name, onDoubleClick, children }: {
+export function Wrapper({ tag, className, name, onDoubleClick, children }: {
   tag: "span" | "div";
   className: string;
   name: string;

@@ -48,6 +48,7 @@ pub(super) fn outline_with(doc: &Document, nodes: Option<&AppNodes>) -> Vec<Head
             Node::Text(t, _) => text.push_str(t),
             Node::HardBreak => text.push(' '),
             Node::App(node) => text.push_str(&super::html::app_text(node, nodes)),
+            Node::Math(formula) => text.push_str(&formula.to_plain()),
             _ => {}
         });
         let text = text.trim().to_owned();

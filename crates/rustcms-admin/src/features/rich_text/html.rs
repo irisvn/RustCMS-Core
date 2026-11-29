@@ -257,6 +257,8 @@ fn blocks(nodes: &[Node], image: Images, ids: &mut dyn Iterator<Item = String>, 
                 out.push_str(&html);
             }
             Node::App(node) => app_element(node, image, out),
+            Node::Math(formula) => out.push_str(&formula.to_mathml(false)),
+            Node::MathBlock(formula) => out.push_str(&formula.to_mathml(true)),
         }
     }
 }

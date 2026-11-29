@@ -17,6 +17,8 @@ pub const MAX_HREF: usize = 2_048;
 pub const MAX_ALT: usize = 500;
 /// Longest image caption (characters).
 pub const MAX_CAPTION: usize = 1_000;
+/// Most formulas.
+pub const MAX_FORMULAS: usize = 1_000;
 /// Most rows of a table (the header row included).
 pub const MAX_TABLE_ROWS: usize = 50;
 /// Most columns of a table.
@@ -70,6 +72,7 @@ pub(super) struct Budget<'a> {
     nodes: usize,
     images: usize,
     embeds: usize,
+    formulas: usize,
 }
 
 impl Budget<'_> {
@@ -84,9 +87,15 @@ impl Budget<'_> {
         self.needed = self.needed.max(3);
         if self.version >= 3 { Ok(()) } else { Err(err(message())) }
     }
+
+    /// Refuses a version 4 part in an older document.
+    fn needs_v4(&mut self) -> Result<(), DocumentError> {
+        self.needed = self.needed.max(4);
+        if self.version >= 4 { Ok(()) } else { Err(err("has a formula, which needs document version 4")) }
+    }
 }
 
-/// Parses and validates a stored or submitted document (version 1 to 3).
+/// Parses and validates a stored or submitted document (version 1 to 4).
 /// Application nodes (`app.*`) are refused: see [`AppNodes::parse`].
 pub fn parse(value: &Value) -> Result<Document, DocumentError> {
     parse_with(value, None)
@@ -114,7 +123,7 @@ pub(crate) fn parse_needed(value: &Value, accepts: Option<Accepts<'_>>) -> Resul
     let (Some(version), "doc", None, None, None) =
         (version, raw.kind.as_str(), raw.attrs.as_ref(), raw.text.as_ref(), raw.marks.as_ref())
     else {
-        return Err(err("is not a valid document (version 1 to 3)"));
+        return Err(err("is not a valid document (version 1 to 4)"));
     };
     let mut budget = Budget {
         version,
@@ -126,6 +135,7 @@ pub(crate) fn parse_needed(value: &Value, accepts: Option<Accepts<'_>>) -> Resul
         nodes: 0,
         images: 0,
         embeds: 0,
+        formulas: 0,
     };
     let content = raw.content.unwrap_or_default();
     // List items only inside lists (as the editor's schema requires).
@@ -281,6 +291,13 @@ pub(super) fn block(raw: RawNode, budget: &mut Budget<'_>, level: usize) -> Resu
             budget.in_callout = false;
             Node::Callout(tone, items?)
         }
+        "mathBlock" => {
+            // Lists inside a callout hold no block formula either (as the editor's schema).
+            if budget.in_callout {
+                return Err(err("has a callout holding a formula on its own line"));
+            }
+            Node::MathBlock(formula(raw, budget)?)
+        }
         other if other.starts_with("app.") => app_node(raw, budget, false)?,
         other => return Err(err(format!("has an unknown block `{}`", other.escape_debug()))),
     })
@@ -319,6 +336,22 @@ pub(super) fn app_node(raw: RawNode, budget: &mut Budget<'_>, inline: bool) -> R
         return Err(err(format!("may not be larger than {} KiB", MAX_BYTES / 1024)));
     }
     Ok(Node::App(AppNode { name: raw.kind, inline, attrs }))
+}
+
+/// A formula (version 4): one attribute, `latex`, in the formula language.
+pub(super) fn formula(raw: RawNode, budget: &mut Budget<'_>) -> Result<Formula, DocumentError> {
+    budget.needs_v4()?;
+    no_extras(&raw, true, false, false, false)?;
+    budget.formulas += 1;
+    if budget.formulas > MAX_FORMULAS {
+        return Err(err(format!("may not have more than {MAX_FORMULAS} formulas")));
+    }
+    let attrs = raw.attrs.unwrap_or_default();
+    let (1, Some(Value::String(latex))) = (attrs.len(), attrs.get("latex")) else {
+        return Err(err("has a formula without its LaTeX"));
+    };
+    Formula::new(latex.as_str())
+        .map_err(|e| err(format!("has an invalid formula (`{}` at character {})", e.code, e.at)))
 }
 
 pub(super) fn image(raw: RawNode, budget: &mut Budget<'_>) -> Result<Node, DocumentError> {
@@ -452,6 +485,7 @@ pub(super) fn inlines(raw: Vec<RawNode>, budget: &mut Budget<'_>, level: usize) 
                 no_extras(&node, false, false, false, false)?;
                 Node::HardBreak
             }
+            "math" => Node::Math(formula(node, budget)?),
             other if other.starts_with("app.") => app_node(node, budget, true)?,
             // Images are blocks (the editor's schema): never inside text.
             other => return Err(err(format!("has an unknown inline `{}`", other.escape_debug()))),

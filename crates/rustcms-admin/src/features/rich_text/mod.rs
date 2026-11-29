@@ -19,14 +19,16 @@
 //! subset of version 3. All are read as they are; tables, embeds, callouts,
 //! image captions and image widths need version 2; underline, superscript,
 //! subscript and application nodes ([`RichTextNode`], `app.*`) need version
-//! 3. [`upgrade_value`] turns a stored version 1 document into the same
+//! 3; formulas ([`Formula`], `math` and `mathBlock`) need version 4.
+//! [`upgrade_value`] turns a stored version 1 document into the same
 //! document in version 2 (only the version changes); nothing lifts a document
-//! to version 3, which only what uses version 3 parts needs (older readers
+//! to version 3 or 4, which only what uses their parts needs (older readers
 //! refuse it).
 //!
 //! [`parse`] knows no application node: [`AppNodes::parse`] accepts them.
 
 mod html;
+mod math;
 mod nodes;
 mod outline;
 mod parse;
@@ -34,6 +36,7 @@ pub(crate) use nodes::lower_version;
 pub(crate) use parse::{parse_needed, parse_with};
 
 pub use html::*;
+pub use math::*;
 pub use nodes::*;
 pub use outline::*;
 pub use parse::*;
@@ -43,8 +46,8 @@ use serde_json::Value;
 
 /// Current document format version (the panel's editor saves the lowest
 /// version a document needs: version 1 without version 2 parts, version 2
-/// without version 3 parts).
-pub const VERSION: u64 = 3;
+/// without version 3 parts, version 3 without formulas).
+pub const VERSION: u64 = 4;
 /// Oldest document format version still read (as it is).
 pub const OLDEST_VERSION: u64 = 1;
 /// Largest stored document (bytes of JSON).
@@ -94,6 +97,46 @@ pub enum Node {
     /// A node the application declares (version 3): an atom, inline or a
     /// block.
     App(AppNode),
+    /// A formula inside text (version 4).
+    Math(Formula),
+    /// A formula on its own line (version 4).
+    MathBlock(Formula),
+}
+
+/// A checked formula: its LaTeX as stored, and what it means.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Formula {
+    latex: String,
+    tree: MathNode,
+}
+
+impl Formula {
+    /// Checks `latex` against the formula language ([`parse_formula`]).
+    pub fn new(latex: impl Into<String>) -> Result<Self, FormulaError> {
+        let latex = latex.into();
+        let tree = parse_formula(&latex)?;
+        Ok(Self { latex, tree })
+    }
+
+    /// The LaTeX, as stored.
+    pub fn latex(&self) -> &str {
+        &self.latex
+    }
+
+    /// The parsed formula.
+    pub fn tree(&self) -> &MathNode {
+        &self.tree
+    }
+
+    /// As MathML (`block`: on its own line).
+    pub fn to_mathml(&self, block: bool) -> String {
+        to_mathml(&self.tree, &self.latex, block)
+    }
+
+    /// As plain text (`3/4`).
+    pub fn to_plain(&self) -> String {
+        to_plain(&self.tree)
+    }
 }
 
 /// An image block.

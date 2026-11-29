@@ -9,7 +9,7 @@ import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import {
   BetweenHorizontalEnd, BetweenVerticalEnd, Bold, Code, Columns3, Heading2, Heading3, Heading4, ImagePlus, Info, Italic, Link, List,
-  ListOrdered, Minus, PencilLine, Puzzle, Quote, Rows3, Settings2, Strikethrough, Subscript, Superscript, Table as TableIcon, TableRowsSplit,
+  ListOrdered, Minus, PencilLine, Puzzle, Quote, Rows3, Settings2, Sigma, Strikethrough, Subscript, Superscript, Table as TableIcon, TableRowsSplit,
   TriangleAlert, Underline, Video, X,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -30,6 +30,7 @@ import { useImageViewer } from "@/components/lightbox";
 import { MediaPicker, usePickerAccess } from "./media-picker";
 import { UploadList, useUploads } from "./uploads";
 import { RichCallout, RichEmbed, RichImage, RichTable, RichTableCell, RichTableHeader, RichTableRow } from "./rich-text-nodes";
+import { FORMULA_NODES, FormulaFields, type FormulaKind, MathView, formulaExtensions } from "./rich-text-math";
 import { later, useT } from "@/i18n";
 
 /** Most images inserted from the library at once. */
@@ -44,6 +45,17 @@ interface ElementEdit {
   attrs: Record<string, unknown>;
   position: number | null;
 }
+
+/** What the formula dialog edits: a formula to insert (`position` null) or the one at `position`. */
+interface FormulaEdit {
+  latex: string;
+  kind: FormulaKind;
+  position: number | null;
+  /** Whether it may go on its own line (not in a table cell or a callout). */
+  blockAllowed: boolean;
+}
+
+const isFormula = (name: string) => (FORMULA_NODES as readonly string[]).includes(name);
 
 /** What the image dialog edits. */
 interface ImageDetails {
@@ -90,6 +102,10 @@ export function RichEditorWidget({ id, label, value, onChange, disabled, invalid
   // The element being edited, mapped through every change while its dialog is
   // open (uploads may insert before it); null once it is gone.
   const elementAt = useRef<number | null>(null);
+  // The formula dialog, and the formula it edits (mapped the same way).
+  const [formula, setFormula] = useState<FormulaEdit | null>(null);
+  const editFormula = useRef<(position: number) => void>(() => {});
+  const formulaAt = useRef<number | null>(null);
   // Images dropped or pasted: inserted in the order they were added, after
   // the selection's block (never replacing it).
   const anchor = useRef<number | null>(null);
@@ -143,6 +159,7 @@ export function RichEditorWidget({ id, label, value, onChange, disabled, invalid
       RichSuperscript,
       RichSubscript,
       ...appNodeExtensions(nodes, (position) => editElement.current(position)),
+      ...formulaExtensions((position) => editFormula.current(position)),
     ],
     content: toEditor(stored ?? { type: "doc", version: 2, content: [] }, apiPath),
     editorProps: {
@@ -190,9 +207,10 @@ export function RichEditorWidget({ id, label, value, onChange, disabled, invalid
     if (!editor) return;
     const follow = ({ transaction }: { transaction: Transaction }) => {
       if (anchor.current !== null) anchor.current = transaction.mapping.map(anchor.current, 1);
-      if (elementAt.current !== null) {
-        const mapped = transaction.mapping.mapResult(elementAt.current, 1);
-        elementAt.current = mapped.deleted ? null : mapped.pos;
+      for (const at of [elementAt, formulaAt]) {
+        if (at.current === null) continue;
+        const mapped = transaction.mapping.mapResult(at.current, 1);
+        at.current = mapped.deleted ? null : mapped.pos;
       }
     };
     editor.on("transaction", follow);
@@ -235,6 +253,10 @@ export function RichEditorWidget({ id, label, value, onChange, disabled, invalid
         },
         // The application node selected, if any (its position, for editing).
         element: e.state.selection instanceof NodeSelection && isAppNode(e.state.selection.node.type.name)
+          ? e.state.selection.from
+          : null,
+        // The formula selected, if any (its position, for editing).
+        formula: e.state.selection instanceof NodeSelection && isFormula(e.state.selection.node.type.name)
           ? e.state.selection.from
           : null,
         code: active("code") || active("codeBlock"),
@@ -340,6 +362,40 @@ export function RichEditorWidget({ id, label, value, onChange, disabled, invalid
   const table = s?.table ?? null;
   // Table cells and callouts hold paragraphs (and lists) only: no rule, table or embed there.
   const contained = !!table || !!s?.callout;
+  // Formulas: the one selected is edited, else one is inserted at the selection.
+  editFormula.current = (position) => {
+    if (!editor || editor.isDestroyed) return;
+    const node = editor.state.doc.nodeAt(position);
+    if (!node || !isFormula(node.type.name)) return;
+    formulaAt.current = position;
+    const $at = editor.state.doc.resolve(position);
+    let inside = false;
+    for (let d = $at.depth; d > 0; d--) if (["tableCell", "tableHeader", "callout"].includes($at.node(d).type.name)) inside = true;
+    setFormula({ latex: String(node.attrs.latex), kind: node.type.name as FormulaKind, position, blockAllowed: !inside });
+  };
+  const openFormula = () => {
+    if (s?.formula != null) return editFormula.current(s.formula);
+    setFormula({ latex: "", kind: "math", position: null, blockAllowed: !contained });
+  };
+  const applyFormula = (latex: string, kind: FormulaKind) => {
+    const editing = formula;
+    setFormula(null);
+    if (!editor || editor.isDestroyed || !editing) return;
+    const content = { type: kind, attrs: { latex } };
+    if (editing.position === null) {
+      // A selected node (an image, an element) stays: the formula goes after it.
+      const { selection } = editor.state;
+      return void (selection instanceof NodeSelection ? chain().insertContentAt(selection.to, content) : chain().insertContent(content)).run();
+    }
+    // Where the formula is now (null: removed meanwhile, nothing to change).
+    const position = formulaAt.current;
+    formulaAt.current = null;
+    const node = position === null ? null : editor.state.doc.nodeAt(position);
+    if (position === null || !node || !isFormula(node.type.name)) return;
+    if (node.type.name === kind) editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, { latex }));
+    else chain().insertContentAt({ from: position, to: position + node.nodeSize }, content).run();
+    editor.commands.focus();
+  };
   return (
     <div className="min-w-0">
       <div role="toolbar" aria-label={t("rich.toolbar", { field: label })} className="flex flex-wrap gap-1 rounded-t-md border border-border bg-muted/40 p-1">
@@ -364,6 +420,7 @@ export function RichEditorWidget({ id, label, value, onChange, disabled, invalid
         {tool(t("rich.imageDetails"), <Settings2 />, false, describe, !s?.image)}
         {full && tool(t("rich.table"), <TableIcon />, false, () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), contained)}
         {full && tool(t("rich.embed"), <Video />, false, () => setEmbedding(true), contained)}
+        {tool(t("rich.formula"), <Sigma />, s?.formula != null, openFormula, !!s?.code)}
         {nodes.length > 0 && (
           <DropdownMenu
             variant="ghost"
@@ -444,6 +501,15 @@ export function RichEditorWidget({ id, label, value, onChange, disabled, invalid
         editor?.commands.focus();
       }} title={element?.decl.label ?? ""}>
         {element && <AppNodeFields decl={element.decl} initial={element.attrs} onClose={() => setElement(null)} onApply={applyElement} />}
+      </Dialog>
+      <Dialog open={formula !== null} onClose={() => {
+        setFormula(null);
+        editor?.commands.focus();
+      }} title={formula?.position != null ? t("math.edit") : t("rich.formula")} className="max-w-2xl">
+        {formula && (
+          <FormulaFields initial={formula.latex} kind={formula.kind} blockAllowed={formula.blockAllowed} editing={formula.position !== null}
+            onClose={() => setFormula(null)} onApply={applyFormula} />
+        )}
       </Dialog>
       <Dialog open={embedding} onClose={() => {
         setEmbedding(false);
@@ -720,6 +786,10 @@ function RichNode({ node, nodes, apiPath, declared, view }: {
       return validEmbed(node.attrs?.provider, node.attrs?.id) ? <EmbedCard embed={{ provider: node.attrs.provider, id: String(node.attrs.id) }} link /> : null;
     case "callout":
       return <aside className="rich-callout" data-tone={node.attrs?.tone === "warn" ? "warn" : "info"}>{nodes(node.content)}</aside>;
+    case "math":
+      return <MathView latex={String(node.attrs?.latex ?? "")} />;
+    case "mathBlock":
+      return <div className="rich-math-block"><MathView latex={String(node.attrs?.latex ?? "")} block /></div>;
     case "tableRow":
     case "tableHeader":
     case "tableCell":

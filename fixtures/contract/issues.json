@@ -55,6 +55,10 @@
     "has an embed with an invalid id",
     "has an embed with unexpected attributes"
   ],
+  "document_formula": [
+    "has an invalid formula (`{reason}` at character {at})",
+    "has a formula without its LaTeX"
+  ],
   "document_image": [
     "has an image that is not a media item",
     "has an image with unexpected attributes",
@@ -74,7 +78,8 @@
     "has an image caption, which needs document version 2",
     "has an image width, which needs document version 2",
     "has the mark `{node}`, which needs document version 3",
-    "has the element `{node}`, which needs document version 3"
+    "has the element `{node}`, which needs document version 3",
+    "has a formula, which needs document version 4"
   ],
   "document_structure": [
     "has a list item outside a list",
@@ -98,6 +103,7 @@
     "has a callout holding something else than paragraphs and lists",
     "has a callout holding a table or a callout",
     "has a callout holding the element `{node}`",
+    "has a callout holding a formula on its own line",
     "has a callout with unexpected attributes",
     "has a callout whose tone is not `info` or `warn`"
   ],
@@ -108,7 +114,7 @@
     "has a table with no rows or more than {max} rows"
   ],
   "document_version": [
-    "is not a valid document (version 1 to 3)"
+    "is not a valid document (version 1 to 4)"
   ],
   "duplicate_file": [
     "may not list the same file twice"
@@ -202,6 +208,9 @@
   ],
   "max_embeds": [
     "may not have more than {max} embeds"
+  ],
+  "max_formulas": [
+    "may not have more than {max} formulas"
   ],
   "max_images": [
     "may not have more than {max} images"

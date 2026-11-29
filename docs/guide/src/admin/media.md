@@ -350,13 +350,14 @@ needs**:
 - version 2 when the document holds a table, an embed, a callout, or an image
   with a caption or a width;
 - version 3 when it holds underline, superscript, subscript or an
-  [application element](#application-elements).
+  [application element](#application-elements);
+- version 4 when it holds a [formula](#formulas).
 
-Older versions stay valid and are read as they are (1 ⊂ 2 ⊂ 3: nothing to
+Older versions stay valid and are read as they are (1 ⊂ 2 ⊂ 3 ⊂ 4: nothing to
 migrate). A document edited without the newer parts stays readable by older
 releases (a rollback, an older reader of the same database): 0.9 reads
-version 1, 0.10 to 0.12 read versions 1 and 2. An older panel shows a newer
-document read-only and never rewrites it.
+version 1, 0.10 to 0.12 read versions 1 and 2, 0.13.1 to 0.14 read versions 1
+to 3. An older panel shows a newer document read-only and never rewrites it.
 
 ```json
 {"type": "doc", "version": 2, "content": [
@@ -382,6 +383,8 @@ document read-only and never rewrites it.
 | `embed` | 2 | `provider` (`youtube` or `vimeo`) and `id` matching that provider (YouTube `[A-Za-z0-9_-]{11}`, Vimeo `[1-9][0-9]{0,14}`); never a URL or HTML |
 | `callout` | 2 | `tone` (`info` or `warn`), paragraphs and lists; never a table or a callout inside, at any depth |
 | `app.…` | 3 | an [application element](#application-elements): `attrs` only, as declared |
+| `math` | 4 | a [formula](#formulas) inside text (wherever text goes, never in a code block): `latex` only |
+| `mathBlock` | 4 | a [formula](#formulas) on its own line (wherever a block goes, never in a callout or a table cell): `latex` only |
 
 Marks:
 
@@ -402,6 +405,8 @@ document's.
 | `MAX_IMAGES` | 100 |
 | `MAX_EMBEDS` | 50 |
 | `MAX_APP_NODES` | 500 application elements |
+| `MAX_FORMULAS` | 1,000 formulas |
+| `MAX_FORMULA`, `MAX_FORMULA_DEPTH` | 1,000 characters per formula, 8 levels of nesting |
 | `MAX_TABLE_ROWS`, `MAX_TABLE_COLUMNS` | 50 rows (the header row included), 20 columns |
 | `MAX_ALT`, `MAX_CAPTION` | 500 and 1,000 characters (plain text, no marks) |
 | `MAX_HREF` | 2,048 bytes |
@@ -409,7 +414,7 @@ document's.
 The server's validator (`rich_text::parse`) owns every bound; the editor only
 follows them. Images follow the media rules above (images only). The issue
 codes of refused documents (`document_*`, `max_images`, `max_embeds`,
-`max_app_nodes`) are listed in [Error codes](../reference/error-codes.md).
+`max_app_nodes`, `max_formulas`) are listed in [Error codes](../reference/error-codes.md).
 
 ### In the panel
 
@@ -420,9 +425,9 @@ The editor is TipTap. It injects no styles and its nodes render no `style`
 attribute, so the panel's Content Security Policy is unchanged. Its toolbar
 has bold, italic, strike, underline (`Mod-U`), superscript (`Mod-.`),
 subscript (`Mod-,`), headings 2–4, lists, quote, code block, horizontal rule,
-info and warning callouts, links, images, image details, tables and embeds,
-and **Insert an element** when the field accepts
-[application elements](#application-elements).
+info and warning callouts, links, images, image details, tables, embeds,
+**Formula** ([below](#formulas)), and **Insert an element** when the field
+accepts [application elements](#application-elements).
 
 - **Images**: *Insert image* opens the media library picker (below) to
   choose images or upload several at once. Image files dropped on the
@@ -453,6 +458,59 @@ and **Insert an element** when the field accepts
   table button is off inside a callout.
 
 The read-only view renders the same nodes with React elements.
+
+### Formulas
+
+Every rich text field takes formulas, from primary school arithmetic up:
+fractions and mixed numbers, exponents and subscripts, roots, π, the signs of
+operations and comparisons. A formula is stored as a short LaTeX text in a
+closed language the server checks on every write:
+
+```json
+{"type": "doc", "version": 4, "content": [
+  {"type": "paragraph", "content": [
+    {"type": "text", "text": "Compute "},
+    {"type": "math", "attrs": {"latex": "\\frac{3}{4} + 2\\frac{1}{2}"}},
+    {"type": "text", "text": "."}
+  ]},
+  {"type": "mathBlock", "attrs": {"latex": "10^{2} = 100"}}
+]}
+```
+
+| Write | For |
+|---|---|
+| `12`, `3,5`, `3.5`, `1.000.000` | numbers (a `,` or `.` between digits belongs to the number) |
+| `x`, `a` | variables (one ASCII letter each) |
+| `+ - = < > ( ) [ ] / : ; ! % , . \| ?` and `…` `□` | operators, brackets, a blank to fill in |
+| `\times \div \pm \cdot \neq \leq \geq \approx \lt \gt` (or `× ÷ ± · ≠ ≤ ≥ ≈` typed directly) | × ÷ ± · ≠ ≤ ≥ ≈ < > |
+| `\pi`, `\degree` (or `π`, `°`), `90^\circ`, `\%`, `\{ \}` | π, °, a degree as an exponent, %, braces |
+| `\frac{3}{4}`, `\frac34`, `2\frac{1}{3}` | a fraction, a mixed number |
+| `10^{2}`, `x^2`, `a_{1}`, `a_1^2` | exponents and subscripts (one character, or a group in braces) |
+| `\sqrt{16}` | a square root |
+| `5 \text{cm}^2`, `\text{Area} = 12` | plain text: units, words (no command, brace or backslash inside) |
+| `{ … }` | a group |
+
+Anything else is refused: an unknown command (`\left`, `\int`, …), a character
+outside this set, unbalanced braces, an empty fraction, exponent or root, two
+exponents on one base (`2^2^3`; write `2^{2^3}`), more than 1,000 characters or
+8 levels of nesting. The message gives the problem and the character where it
+is (``has an invalid formula (`unknown_command` at character 5)``, code
+`document_formula`). `rich_text::parse_formula` checks a formula alone.
+
+In the panel, **Formula** (Σ) opens a dialog:
+
+- buttons write each construct (fraction, mixed number, exponent, subscript,
+  root, π, the signs, brackets, %, °, a blank, text) with the cursor inside it;
+- the LaTeX can be typed or pasted; errors show as it is typed, with the
+  character where they are;
+- the preview draws the formula as it will look;
+- *Inside the text* or *On its own line* (never on its own line in a table cell
+  or a callout).
+
+With a formula selected, the same button (or a double click on it) edits it.
+Formulas are drawn as MathML by the browser: no library, no style attribute, no
+change to the Content Security Policy. Formulas in pasted HTML exported by
+`to_html` are kept.
 
 ### Application elements
 
@@ -569,7 +627,7 @@ use std::collections::HashMap;
 use rustcms::admin::rich_text::{self, ImageInfo};
 use uuid::Uuid;
 
-let doc = rich_text::parse(&post.content)?;                 // version 1 to 3, no application element
+let doc = rich_text::parse(&post.content)?;                 // version 1 to 4, no application element
 // The media rows of rich_text::media_ids(&doc), loaded by your app (its own scope),
 // from `rustcms::admin::media::entity`, so browsers reserve the space.
 let images: HashMap<Uuid, ImageInfo> = rows
@@ -626,7 +684,43 @@ The only built-in route for files is the authorized
 - underline, superscript, subscript: `<u>`, `<sup>`, `<sub>`;
 - application elements: `<span data-node="app.kbd" data-keys="Ctrl+S"></span>`
   (a `div` for block elements), one `data-{attribute}` per attribute, every
-  value escaped. A frontend may replace the element with its own rendering.
+  value escaped. A frontend may replace the element with its own rendering;
+- formulas: MathML, which current browsers draw as it is (see below).
+
+#### Formulas on a frontend
+
+A formula becomes a `<math>` element: `display="inline"` inside text,
+`display="block"` on its own line, both `displaystyle="true"` (fractions at
+full size, easier to read for young pupils). The LaTeX it came from is in a
+TeX annotation, which browsers do not show:
+
+```html
+<p>Compute <math display="inline" displaystyle="true"><semantics><mrow>
+  <mfrac><mn>3</mn><mn>4</mn></mfrac><mo>+</mo><mn>2</mn><mfrac><mn>1</mn><mn>2</mn></mfrac>
+</mrow><annotation encoding="application/x-tex">\frac{3}{4} + 2\frac{1}{2}</annotation></semantics></math>.</p>
+```
+
+- Insert the HTML as it is: Chrome, Edge, Firefox and Safari draw MathML
+  without a script, a stylesheet or a font download, and no `style` attribute
+  is written, so any Content Security Policy works.
+- If your frontend sanitizes HTML, allow MathML elements (`math`, `semantics`,
+  `mrow`, `mn`, `mi`, `mo`, `mtext`, `mfrac`, `msqrt`, `msup`, `msub`,
+  `msubsup`, `annotation`) and the `display`, `displaystyle` and `encoding`
+  attributes. DOMPurify keeps them by default.
+- Optional CSS, as the panel does: a math font where the system has one, and
+  room around formulas on their own line:
+
+  ```css
+  math { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", math; }
+  math[display="block"] { margin: 0.75rem 0; overflow-x: auto; }
+  ```
+
+- To typeset formulas yourself (KaTeX, MathJax), read the TeX annotation: it
+  is the stored LaTeX, in the closed language above.
+
+`outline` and heading ids use a formula's plain text (`\frac{1}{2}` → `1/2`,
+`2\frac{1}{3}` → `2 1/3`, `10^{2}` → `10^2`, `\sqrt{16}` → `√(16)`), also
+returned by `Formula::to_plain`.
 
 No attribute outside this closed set is written. `to_html(&doc, &|id|
 Some(url))` keeps its 0.9 signature (figures without sizes).
@@ -655,9 +749,10 @@ Other public items of `rustcms::admin::rich_text`:
 
 | Item | Use |
 |---|---|
-| `VERSION`, `OLDEST_VERSION` | the newest (3) and oldest (1) document versions the server reads |
+| `VERSION`, `OLDEST_VERSION` | the newest (4) and oldest (1) document versions the server reads |
 | `media_ids(&doc)` | the media ids a document references |
-| `upgrade_value(&value)` | rewrites a stored version 1 document as version 2 (only `version` changes; never to version 3, which older releases cannot read). Never needed to read one |
+| `upgrade_value(&value)` | rewrites a stored version 1 document as version 2 (only `version` changes; never to version 3 or 4, which older releases cannot read). Never needed to read one |
+| `Formula`, `parse_formula(latex)`, `MathNode`, `FormulaError`, `to_mathml`, `to_plain` | formulas: a checked formula (`latex()`, `to_mathml(block)`, `to_plain()`), the language's parser, its tree and errors (`code`, `at`) |
 | `RichTextNode`, `Attr`, `AttrKind`, `AppNodes`, `AppNode`, `NodeAttrs` | application elements: declarations, the parsed element and its attributes |
 | `Html` | renders with images and application elements (`to_html_with` is `Html::new(&doc).images(&images).render()`) |
 | `safe_href(href)` | whether a link address is allowed (`http`, `https`, `mailto`) |
