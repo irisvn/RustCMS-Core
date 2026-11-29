@@ -15,6 +15,18 @@ fn v3(content: Value) -> Value {
     json!({"type": "doc", "version": 3, "content": content})
 }
 
+fn v4(content: Value) -> Value {
+    json!({"type": "doc", "version": 4, "content": content})
+}
+
+fn math(latex: &str) -> Value {
+    json!({"type": "math", "attrs": {"latex": latex}})
+}
+
+fn math_block(latex: &str) -> Value {
+    json!({"type": "mathBlock", "attrs": {"latex": latex}})
+}
+
 fn text(t: &str) -> Value {
     json!({"type": "text", "text": t})
 }
@@ -84,7 +96,7 @@ fn version_1_is_read_as_it_is_and_is_a_subset_of_version_2() {
         doc(content.clone()),
         v3(content),
         json!("<p>x</p>"),
-        json!({"type": "doc", "version": 4}),
+        json!({"type": "doc", "version": 5}),
         json!({"type": "x", "version": 1}),
     ] {
         assert_eq!(upgrade_value(&same), same);
@@ -111,7 +123,7 @@ fn anything_else_is_refused() {
     for bad in [
         json!({"type": "doc", "content": []}),
         json!({"type": "doc", "version": 0, "content": []}),
-        json!({"type": "doc", "version": 4, "content": []}),
+        json!({"type": "doc", "version": 5, "content": []}),
         json!("<p>html</p>"),
         doc(json!([{"type": "script", "content": []}])),
         doc(json!([{"type": "paragraph", "attrs": {"style": "x"}, "content": []}])),
@@ -752,4 +764,103 @@ fn documents_are_stored_in_the_lowest_version_they_need() {
         super::parse::parse_needed(&v3(json!([{"type": "image", "attrs": {"media": PRODUCT, "caption": null}}])), None)
             .unwrap();
     assert_eq!(needed, 2);
+}
+
+#[test]
+fn formulas_parse_and_render_as_mathml() {
+    let value = v4(json!([
+        {"type": "heading", "attrs": {"level": 2}, "content": [text("Bài "), math("\\frac{1}{2}")]},
+        {"type": "paragraph", "content": [text("Tính "), math("\\frac{3}{4} + 2\\frac{1}{2}"), text(".")]},
+        math_block("10^{2} < 1.000"),
+        {"type": "bulletList", "content": [{"type": "listItem", "content": [math_block("\\sqrt{16}")]}]},
+        {"type": "blockquote", "content": [math_block("\\pi")]},
+        table(1, 1),
+        {"type": "callout", "attrs": {"tone": "info"}, "content": [para(math("x"))]},
+    ]));
+    let doc = parse(&value).unwrap();
+    assert_eq!(doc.version, 4);
+    let Node::Paragraph(inline) = &doc.content[1] else { panic!() };
+    let Node::Math(formula) = &inline[1] else { panic!() };
+    assert_eq!(formula.latex(), "\\frac{3}{4} + 2\\frac{1}{2}");
+    assert_eq!(formula.to_plain(), "3/4+2 1/2");
+    let html = to_html(&doc, &|_| None);
+    assert!(html.contains(
+        "<p>Tính <math display=\"inline\" displaystyle=\"true\"><semantics><mrow><mfrac><mn>3</mn><mn>4</mn></mfrac>\
+         <mo>+</mo><mn>2</mn><mfrac><mn>1</mn><mn>2</mn></mfrac></mrow><annotation encoding=\"application/x-tex\">\
+         \\frac{3}{4} + 2\\frac{1}{2}</annotation></semantics></math>.</p>"
+    ), "{html}");
+    assert!(html.contains("<math display=\"block\" displaystyle=\"true\"><semantics><mrow><msup><mn>10</mn><mn>2</mn></msup>\
+         <mo>&lt;</mo><mn>1.000</mn></mrow><annotation encoding=\"application/x-tex\">10^{2} &lt; 1.000</annotation>"), "{html}");
+    // A formula in a heading counts as its plain text in the outline.
+    assert_eq!(outline(&doc)[0].text, "Bài 1/2");
+    assert_eq!(outline(&doc)[0].id, "bai-1-2");
+}
+
+#[test]
+fn formulas_are_checked() {
+    for (bad, message) in [
+        // Version 4 parts in older documents.
+        (v3(json!([para(math("1"))])), "has a formula, which needs document version 4"),
+        (doc(json!([math_block("1")])), "has a formula, which needs document version 4"),
+        // The language.
+        (v4(json!([para(math("\\foo"))])), "has an invalid formula (`unknown_command` at character 1)"),
+        (v4(json!([math_block("")])), "has an invalid formula (`empty` at character 1)"),
+        (v4(json!([para(math("{1"))])), "has an invalid formula (`missing_brace` at character 1)"),
+        // Shape.
+        (v4(json!([para(json!({"type": "math"}))])), "has a formula without its LaTeX"),
+        (v4(json!([para(json!({"type": "math", "attrs": {"latex": 1}}))])), "has a formula without its LaTeX"),
+        (v4(json!([para(json!({"type": "math", "attrs": {"latex": "1", "x": 1}}))])), "has a formula without its LaTeX"),
+        (v4(json!([para(json!({"type": "math", "attrs": {"latex": "1"}, "content": []}))])), "has unexpected properties on `math`"),
+        (v4(json!([para(json!({"type": "math", "attrs": {"latex": "1"}, "marks": [{"type": "bold"}]}))])), "has unexpected properties on `math`"),
+        // Place: inline formulas in text, block formulas where blocks go, never in callouts or cells.
+        (v4(json!([math("1")])), "has an unknown block `math`"),
+        (v4(json!([para(math_block("1"))])), "has an unknown inline `mathBlock`"),
+        (v4(json!([{"type": "codeBlock", "content": [math("1")]}])), "has a code block holding something else than plain text"),
+        (
+            v4(json!([{"type": "callout", "attrs": {"tone": "info"}, "content": [math_block("1")]}])),
+            "has a callout holding something else than paragraphs and lists",
+        ),
+        (
+            v4(json!([{"type": "callout", "attrs": {"tone": "info"}, "content": [{"type": "bulletList", "content": [
+                {"type": "listItem", "content": [math_block("1")]}
+            ]}]}])),
+            "has a callout holding a formula on its own line",
+        ),
+        (
+            v4(json!([{"type": "table", "content": [{"type": "tableRow", "content": [{"type": "tableCell", "content": [math_block("1")]}]}]}])),
+            "has a table cell holding something else than paragraphs",
+        ),
+    ] {
+        let err = parse(&bad).expect_err(&bad.to_string());
+        assert_eq!(err.0, message, "{bad}");
+        // Every message has a code the panel translates.
+        assert_ne!(rustcms_core::i18n::Issue::of(&err.0).code, rustcms_core::i18n::CUSTOM, "{err}");
+    }
+    let issue = rustcms_core::i18n::Issue::of("has an invalid formula (`unknown_command` at character 12)");
+    assert_eq!(issue.code, "document_formula");
+    assert_eq!(issue.params["at"], "12");
+}
+
+#[test]
+fn formulas_are_bounded() {
+    let many: Vec<Value> = (0..=MAX_FORMULAS).map(|_| math("1")).collect();
+    let err = parse(&v4(json!([{"type": "paragraph", "content": many}]))).unwrap_err();
+    assert_eq!(err.0, format!("may not have more than {MAX_FORMULAS} formulas"));
+    let long = "1".repeat(MAX_FORMULA + 1);
+    let err = parse(&v4(json!([para(math(&long))]))).unwrap_err();
+    assert_eq!(err.0, format!("has an invalid formula (`too_long` at character {})", MAX_FORMULA + 1));
+}
+
+#[test]
+fn formulas_need_version_4_and_nothing_less() {
+    let nodes = nodes();
+    // Written as version 4 without a formula: stored in the version its parts need.
+    assert_eq!(nodes.complete(&v4(json!([para(text("Hi"))]))).unwrap()["version"], json!(1));
+    assert_eq!(nodes.complete(&v4(json!([para(kbd(json!("K")))]))).unwrap()["version"], json!(3));
+    // A formula keeps it at 4.
+    assert_eq!(nodes.complete(&v4(json!([para(math("1"))]))).unwrap()["version"], json!(4));
+    assert_eq!(nodes.complete(&v4(json!([math_block("1")]))).unwrap()["version"], json!(4));
+    // Nothing lifts a document to version 4.
+    let stored = v3(json!([para(text("x"))]));
+    assert_eq!(upgrade_value(&stored), stored);
 }

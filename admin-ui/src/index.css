@@ -305,6 +305,12 @@ body:has(dialog[open]) {
 /* Application nodes (rich text version 3): a placeholder when no extension draws them. */
 .rich-app-node { display: inline-block; vertical-align: baseline; white-space: normal; }
 .rich-app-block { display: block; margin: 0.5rem 0; }
+/* Formulas (MathML, drawn by the browser): a math font where the system has one. */
+.rich-math { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", math; font-size: 1.1em; }
+.rich-math-node { display: inline-block; vertical-align: middle; white-space: normal; cursor: default; }
+.rich-math-block, .rich-math-node.rich-math-block { display: block; margin: 0.75rem 0; overflow-x: auto; text-align: center; }
+.rich-math[data-selected], .rich-math-invalid[data-selected] { outline: 2px solid var(--color-ring); outline-offset: 2px; border-radius: 0.25rem; }
+.rich-math-invalid { display: inline-flex; align-items: center; border: 1px dashed var(--color-destructive); border-radius: 0.375rem; padding: 0 0.375rem; color: var(--color-destructive); font-size: 0.8125rem; }
 .rich-app-placeholder { display: inline-flex; align-items: center; border: 1px dashed var(--color-border); border-radius: 0.375rem; background: var(--color-muted); padding: 0 0.375rem; font-size: 0.8125rem; color: var(--color-muted-foreground); }
 .rich-app-block .rich-app-placeholder { display: flex; padding: 0.5rem 0.75rem; }
 .rich-app-placeholder[data-selected], .rich-app-view[data-selected] { outline: 2px solid var(--color-ring); outline-offset: 1px; }

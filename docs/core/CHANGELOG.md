@@ -6,7 +6,27 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Rich text formulas (document version 4, ADR 0045): `math` inside text and
+  `mathBlock` on its own line, each a `latex` in a closed LaTeX subset
+  (numbers with `,`/`.` decimals, letters, `π`, operators and comparisons,
+  `\frac`, mixed numbers, `^`/`_`, `\sqrt`, `\text`, groups), checked on every
+  write (`rich_text::parse_formula`; new codes `document_formula`,
+  `max_formulas`), at most 1,000 per document, 1,000 characters and 8 levels
+  each. `to_html` writes MathML (`<math display="inline|block"
+  displaystyle="true">` with the LaTeX in a TeX annotation, no style) that
+  browsers draw as it is; `outline` uses the formula's plain text. Panel: a
+  **Formula** (Σ) button and dialog (palette, LaTeX, errors as typed, live
+  preview, inside the text or on its own line), formulas drawn as MathML in
+  the editor and on view pages, kept when exported HTML is pasted. Documents
+  without formulas are still written in version 1 to 3. `fixtures/math/cases.json`
+  keeps the server's and the panel's parsers identical. Guide: rich text
+  (formulas, formulas on a frontend), error codes.
+
 ### Changed
+- Rich text: `VERSION` is 4; `Node` gains `Math` and `MathBlock`
+  (`#[non_exhaustive]` already). Releases before this one show documents with
+  formulas read-only in the panel and refuse them in `rich_text::parse`.
 - Panel: the system pages (Audit log, Queue, Schedules, Users, Roles), the
   import page and relation panels use the resource list's parts: tables
   (`Table`, `TableHead`, `TableRow`, `TableCell`, `TableEmpty`), selects

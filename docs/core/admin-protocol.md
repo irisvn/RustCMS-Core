@@ -208,6 +208,18 @@ older documents (`document_needs_version`) and more than 500 nodes
 read-only (they read versions 1 and 2 only). Extensions draw and edit nodes
 with `registerRichTextNode` (host `ui` 4).
 
+Rich text document version 4 (ADR 0045) adds formulas with no schema change
+(the vocabulary stays as it is): `math` (inline) and `mathBlock` (block)
+atoms with exactly `attrs: {latex}`, in the closed formula language of
+`rich_text::parse_formula` (cases shared with the SPA in
+`fixtures/math/cases.json`). Clients write version 4 only for a document
+holding a formula, show formulas as MathML, and show a document whose formula
+does not parse read-only. The server refuses invalid formulas
+(`document_formula`, with `reason` and `at`), more than 1,000 formulas
+(`max_formulas`), version 4 parts in older documents (`document_needs_version`)
+and block formulas in callouts (`document_structure`). Clients built before
+version 4 read such documents read-only.
+
 Vocabulary 27 adds form reactions on relationship rows (ADR 0044 part D). A
 top-level relationship repeater may carry `reacts: true` (when the user may
 change its rows); clients post `form/react` when its rows are added, removed,
