@@ -7,6 +7,7 @@ import { ApiError } from "@/api/client";
 import { usePanel } from "@/api/queries";
 import { USERS, useCreateUser, useDeleteUser, useInviteUser, useResendInvitation, useResetPassword, useRoles, useSetActive, useSetUserRoles, useUpdateProfile, useUser, useUsers } from "@/api/system";
 import type { SystemRole } from "@/api/types";
+import { CardFooter, Pager } from "@/components/data";
 import { Page, PageHeader } from "@/components/layout";
 import { ErrorState, Loading, PausedBanner } from "@/components/states";
 import { Alert } from "@/components/ui/alert";
@@ -16,6 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox, Switch } from "@/components/ui/checkbox";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Label } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from "@/components/ui/misc";
 
 import { Field, type Errors, type Failure, failure, linkButton, useMounted } from "./shared";
 import { formatCount, later, show, type Text, useT } from "@/i18n";
@@ -71,28 +73,27 @@ export function UsersPage() {
             </p>
           )}
         </div>
-        <div className="overflow-x-auto">
-          <table aria-label={t("nav.users")} className="w-full min-w-[640px] text-sm">
-            <thead className="border-b border-border bg-muted/40 text-left text-xs text-muted-foreground">
+        <Table aria-label={t("nav.users")} className="min-w-[640px]">
+            <TableHeader>
               <tr>
-                <th scope="col" className="px-5 py-3 font-medium">{t("field.name")}</th>
-                <th scope="col" className="px-5 py-3 font-medium">{t("field.email")}</th>
-                <th scope="col" className="px-5 py-3 font-medium">{t("nav.roles")}</th>
-                <th scope="col" className="px-5 py-3 font-medium">{t("users.status")}</th>
+                <TableHead>{t("field.name")}</TableHead>
+                <TableHead>{t("field.email")}</TableHead>
+                <TableHead>{t("nav.roles")}</TableHead>
+                <TableHead>{t("users.status")}</TableHead>
               </tr>
-            </thead>
-            <tbody>
+            </TableHeader>
+            <TableBody>
               {rows.map((u) => (
-                <tr key={u.id} className="border-b border-border last:border-0 hover:bg-muted/50">
-                  <td className="px-5 py-4">
+                <TableRow key={u.id}>
+                  <TableCell>
                     <Link to="/system/users/$id" params={{ id: u.id }}
                       className="font-medium text-primary hover:underline">
                       {u.name}
                     </Link>
                     {u.isSelf && <span className="ml-2 text-xs text-muted-foreground">{t("users.you")}</span>}
-                  </td>
-                  <td className="px-5 py-4 text-muted-foreground">{u.email}</td>
-                  <td className="px-5 py-4">
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">{u.email}</TableCell>
+                  <TableCell>
                     <div className="flex flex-wrap gap-1">
                       {u.roles.map((r) => (
                         <Badge key={r.id}>
@@ -100,37 +101,21 @@ export function UsersPage() {
                         </Badge>
                       ))}
                     </div>
-                  </td>
-                  <td className="px-5 py-4">{!u.isActive ? <Badge>{t("users.disabled")}</Badge> : u.invitationPending ?
+                  </TableCell>
+                  <TableCell>{!u.isActive ? <Badge>{t("users.disabled")}</Badge> : u.invitationPending ?
                     <Badge className="border border-border bg-background">{t("users.pending")}</Badge> :
-                    <Badge className="border border-border bg-background">{t("users.active")}</Badge>}</td>
-                </tr>
+                    <Badge className="border border-border bg-background">{t("users.active")}</Badge>}</TableCell>
+                </TableRow>
               ))}
-              {rows.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="p-8 text-center text-muted-foreground">
-                    {t("users.empty")}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-        <div
-          className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-4 text-sm">
+              {rows.length === 0 && <TableEmpty colSpan={4}>{t("users.empty")}</TableEmpty>}
+            </TableBody>
+        </Table>
+        <CardFooter>
           <span className="text-muted-foreground">
             {t("users.page", { page: formatCount(meta.page), last: formatCount(meta.lastPage), users: t("users.count", { count: meta.total, n: formatCount(meta.total) }) })}
           </span>
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-              {t("list.previous")}
-            </Button>
-            <Button size="sm" variant="outline" disabled={page >= meta.lastPage}
-              onClick={() => setPage(page + 1)}>
-              {t("list.next")}
-            </Button>
-          </div>
-        </div>
+          <Pager page={page} lastPage={meta.lastPage} onPage={setPage} />
+        </CardFooter>
       </Card>
     </Page>
   );

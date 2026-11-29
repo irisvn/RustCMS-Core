@@ -7,7 +7,8 @@ import type { ActionOutcome, ActionSchema, Envelope } from "@/api/types";
 import { ErrorState, Loading, PausedBanner, VersionBanner, compatibility } from "@/components/states";
 import { Page, PageHeader } from "@/components/layout";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Table, TableBody, TableHeader, TableRow } from "@/components/ui/misc";
+import { Table, TableBody, TableCell, TableEmpty, TableHeader, TableRow } from "@/components/ui/misc";
+import { CardFooter, Pager } from "@/components/data";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog } from "@/components/ui/dialog";
@@ -421,27 +422,17 @@ export function ListPage({ slug, search }: { slug: string; search: ListSearch })
                     </td>
                   </tr>
                 )}
-                {!records.isLoading && rows.length === 0 && (
-                  <tr>
-                    <td colSpan={table.columns.length + 2} className="p-8 text-center text-muted-foreground">
-                      {t("list.empty")}
-                    </td>
-                  </tr>
-                )}
+                {!records.isLoading && rows.length === 0 && <TableEmpty colSpan={table.columns.length + 2}>{t("list.empty")}</TableEmpty>}
                 {rows.map((record) => (
                   <TableRow key={record.key} data-selected={selected.has(record.key) || undefined} className="data-[selected=true]:bg-selected data-[selected=true]:hover:bg-selected">
-                    {bulkActions.length > 0 && (
-                      <td className="p-3">{selectOf(record)}</td>
-                    )}
+                    {bulkActions.length > 0 && <TableCell>{selectOf(record)}</TableCell>}
                     {table.columns.map((c, i) => (
-                      <td key={c.name} className={cn("p-3", columnClass(c))}>
+                      <TableCell key={c.name} className={columnClass(c)}>
                         <Cell column={c} record={record} />
                         {i === 0 && record.trashed && <Badge className="ml-2">{t("list.trashedBadge")}</Badge>}
-                      </td>
+                      </TableCell>
                     ))}
-                    <td className="p-3">
-                      {rowActionsOf(record)}
-                    </td>
+                    <TableCell>{rowActionsOf(record)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -449,7 +440,7 @@ export function ListPage({ slug, search }: { slug: string; search: ListSearch })
         )}
 
         {meta && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border p-3 text-sm">
+          <CardFooter>
             <span className="text-muted-foreground">
               {meta.total === 0 ? t("list.noResults") : t("list.page", { page: formatCount(meta.page), last: formatCount(meta.lastPage), records: recordCount(meta.total) })}
             </span>
@@ -466,14 +457,9 @@ export function ListPage({ slug, search }: { slug: string; search: ListSearch })
                   </option>
                 ))}
               </NativeSelect>
-              <Button size="sm" variant="outline" disabled={meta.page <= 1} onClick={() => setSearch({ page: String(meta.page - 1) }, false)}>
-                {t("list.previous")}
-              </Button>
-              <Button size="sm" variant="outline" disabled={meta.page >= meta.lastPage} onClick={() => setSearch({ page: String(meta.page + 1) }, false)}>
-                {t("list.next")}
-              </Button>
+              <Pager page={meta.page} lastPage={meta.lastPage} onPage={(page) => setSearch({ page: String(page) }, false)} />
             </div>
-          </div>
+          </CardFooter>
         )}
       </Card>
       {s.abilities.export && <ExportsPanel slug={slug} />}

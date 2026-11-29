@@ -71,3 +71,11 @@ export function TableHead({ className, ...props }: React.ComponentProps<"th">) {
 export function TableCell({ className, ...props }: React.ComponentProps<"td">) {
   return <td {...props} className={cn("p-3", className)} />;
 }
+/** The one row of an empty table. */
+export function TableEmpty({ colSpan, children }: { colSpan: number; children: React.ReactNode }) {
+  return (
+    <tr>
+      <td colSpan={colSpan} className="p-8 text-center text-muted-foreground">{children}</td>
+    </tr>
+  );
+}

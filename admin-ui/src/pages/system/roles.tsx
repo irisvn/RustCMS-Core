@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuItem } from "@/components/ui/menu";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/misc";
 
 import { Field, type Errors, failure, linkButton, useMounted } from "./shared";
 import { later, show, type Text, useT } from "@/i18n";
@@ -35,19 +36,18 @@ export function RolesPage() {
         )} />
       <PausedBanner scope={ROLES} />
       <Card className="min-w-0 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table aria-label={t("nav.roles")} className="w-full min-w-[480px] text-sm">
-            <thead className="border-b border-border bg-muted/40 text-left text-xs text-muted-foreground">
+        <Table aria-label={t("nav.roles")} className="min-w-[480px]">
+            <TableHeader>
               <tr>
-                <th scope="col" className="px-5 py-3 font-medium">{t("field.name")}</th>
-                <th scope="col" className="px-5 py-3 font-medium">{t("roles.permissions")}</th>
-                <th scope="col" className="px-5 py-3 font-medium">{t("nav.users")}</th>
+                <TableHead>{t("field.name")}</TableHead>
+                <TableHead>{t("roles.permissions")}</TableHead>
+                <TableHead>{t("nav.users")}</TableHead>
               </tr>
-            </thead>
-            <tbody>
+            </TableHeader>
+            <TableBody>
               {roles.data.map((r) => (
-                <tr key={r.id} className="border-b border-border last:border-0 hover:bg-muted/50">
-                  <td className="px-5 py-4">
+                <TableRow key={r.id}>
+                  <TableCell>
                     <div className="flex flex-wrap items-center gap-2">
                       <Link to="/system/roles/$id" params={{ id: r.id }}
                         className="font-medium text-primary hover:underline">
@@ -56,14 +56,13 @@ export function RolesPage() {
                       {r.isSystem && <Badge>{t("roles.system")}</Badge>} {r.isPrivileged &&
                         <Badge className="border border-border bg-background">{t("roles.privileged")}</Badge>}
                     </div>
-                  </td>
-                  <td className="px-5 py-4 tabular-nums">{r.isSystem && r.name === "super_admin" ? t("roles.all") : r.permissions.length}</td>
-                  <td className="px-5 py-4 tabular-nums">{r.users}</td>
-                </tr>
+                  </TableCell>
+                  <TableCell className="tabular-nums">{r.isSystem && r.name === "super_admin" ? t("roles.all") : r.permissions.length}</TableCell>
+                  <TableCell className="tabular-nums">{r.users}</TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </TableBody>
+        </Table>
       </Card>
     </Page>
   );
@@ -302,7 +301,7 @@ function AreaPermissions({
         <div className="max-w-full overflow-x-auto rounded-lg border border-border">
           <table className="w-full text-sm" aria-describedby={describedBy}>
             <caption className="sr-only">{t("roles.matrix")}</caption>
-            <thead className="border-b border-border bg-muted/40 text-left text-xs text-muted-foreground">
+            <TableHeader>
               <tr>
                 <th scope="col" className="sticky left-0 bg-muted p-3 font-medium">{t("roles.matrixResource")}</th>
                 {columns.map((ability) => {
@@ -323,7 +322,7 @@ function AreaPermissions({
                 })}
                 <th scope="col" className="p-3 font-medium">{t("roles.matrixOther")}</th>
               </tr>
-            </thead>
+            </TableHeader>
             <tbody>
               {rows.map(([resource, row]) => {
                 const list = [...row.cells.values(), ...row.other];

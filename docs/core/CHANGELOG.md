@@ -6,6 +6,18 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Panel: the system pages (Audit log, Queue, Schedules, Users, Roles), the
+  import page and relation panels use the resource list's parts: tables
+  (`Table`, `TableHead`, `TableRow`, `TableCell`, `TableEmpty`), selects
+  (`NativeSelect`), and the new `components/data.tsx` (`FilterForm`,
+  `FilterField`, `CardFooter`, `Pager`, `LoadMore`, `NoticeAlert`). The
+  audit log's and the queue's filters sit at the top of the card holding
+  their entries, as the users' search does; "Load more" is in the card's
+  footer. Same labels and roles: nothing changes for the tests or the E2E
+  specs. i18n keys `audit.apply`, `audit.reset` and `audit.more` are now
+  `filter.apply`, `filter.reset` and `list.loadMore`.
+
 ## [0.14.1] — 2026-11-24
 
 ### Fixed

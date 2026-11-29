@@ -2,7 +2,8 @@
 // time range of a filter, and how long something took.
 import { useId } from "react";
 import { Switch } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/input";
+import { FilterField } from "@/components/data";
+import { Label, NativeSelect } from "@/components/ui/input";
 import { useT } from "@/i18n";
 
 export function AutoRefreshSwitch({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
@@ -28,16 +29,14 @@ export function sinceOf(range: Range, now: Date = new Date()): string | undefine
 export function RangeSelect({ id, value, onChange }: { id: string; value: Range; onChange: (range: Range) => void }) {
   const t = useT();
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <Label htmlFor={id}>{t("refresh.range")}</Label>
-      <select id={id} className="h-9 rounded-md border border-input bg-background px-2 text-sm"
-        value={value} onChange={(e) => onChange(e.target.value as Range)}>
+    <FilterField id={id} label={t("refresh.range")}>
+      <NativeSelect id={id} value={value} onChange={(e) => onChange(e.target.value as Range)}>
         <option value="">{t("refresh.range.any")}</option>
         <option value="1h">{t("refresh.range.1h")}</option>
         <option value="24h">{t("refresh.range.24h")}</option>
         <option value="7d">{t("refresh.range.7d")}</option>
-      </select>
-    </div>
+      </NativeSelect>
+    </FilterField>
   );
 }
 
