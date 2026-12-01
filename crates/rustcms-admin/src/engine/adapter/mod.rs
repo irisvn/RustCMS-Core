@@ -300,6 +300,8 @@ impl<R: Resource> ResourceAdapter<R> {
                 form.components.push(Component::Input(crate::ui::VirtualInput::make(v.name)));
             }
         }
+        let virtual_widgets: HashMap<&'static str, &'static str> =
+            virtuals.iter().map(|v| (v.name, v.handler.widget())).collect();
         let mut placed = HashSet::new();
         let mut link_inputs = HashSet::new();
         for input in form.inputs() {
@@ -349,6 +351,12 @@ impl<R: Resource> ResourceAdapter<R> {
                 seen.contains(input.name.as_str()),
                 "resource `{slug}`: form input `{}` is not a field",
                 input.name
+            );
+        }
+        for name in &virtual_names {
+            assert!(
+                placed.contains(*name),
+                "resource `{slug}`: virtual field `{name}` is not in the form: place it with `VirtualInput::make`"
             );
         }
         check_form_layout(&format!("resource `{slug}`"), &form);
@@ -585,7 +593,11 @@ impl<R: Resource> ResourceAdapter<R> {
 
         Self {
             // Without `infolist()`, the form read-only.
-            infolist: Some(if infolist.is_empty() { infolist::from_form(&form, &fields, &columns) } else { infolist }),
+            infolist: Some(if infolist.is_empty() {
+                infolist::from_form(&form, &fields, &columns, &virtual_widgets)
+            } else {
+                infolist
+            }),
             computed,
             table: Entity::<R>::default().table_name().to_owned(),
             soft,
@@ -844,7 +856,10 @@ fn check_virtuals<R: Resource>(
             "resource `{slug}`: virtual field `{name}` shares its name with a relation"
         );
         let widget = v.handler.widget();
-        assert!(crate::ui::valid_widget(widget), "resource `{slug}`: virtual field `{name}`: invalid widget `{widget}`");
+        assert!(
+            crate::ui::valid_widget(widget),
+            "resource `{slug}`: virtual field `{name}`: invalid widget `{widget}`"
+        );
         for dep in v.handler.depends_on() {
             assert!(
                 fields.contains(dep),
@@ -852,7 +867,10 @@ fn check_virtuals<R: Resource>(
             );
         }
         let unique: HashSet<_> = v.rich_nodes.iter().collect();
-        assert!(unique.len() == v.rich_nodes.len(), "resource `{slug}`: virtual field `{name}` names a rich text node twice");
+        assert!(
+            unique.len() == v.rich_nodes.len(),
+            "resource `{slug}`: virtual field `{name}` names a rich text node twice"
+        );
     }
     names
 }
@@ -869,9 +887,16 @@ fn check_virtual_input(slug: &str, input: &Input, names: &HashSet<&'static str>,
             && input.props.is_none()
             && input.repeater.is_none()
             && input.reaction.is_none()
-            && input.options_fn.is_none(),
-        "resource `{slug}`: VirtualInput `{name}` takes no options, widget, rows, reaction or computed rules (its \
-         declaration holds them)"
+            && input.options_fn.is_none()
+            && !input.required
+            && input.max_length.is_none()
+            && input.mode.is_none()
+            && input.number.is_none()
+            && input.prefix.is_none()
+            && input.suffix.is_none()
+            && !input.clear_when_hidden,
+        "resource `{slug}`: VirtualInput `{name}` takes no options, widget, rows, reaction, computed rules, \
+         `required`, bounds or affixes (its declaration holds its rules)"
     );
 }
 

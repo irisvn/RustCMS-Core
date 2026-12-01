@@ -53,7 +53,10 @@ impl<R: Resource> ResourceAdapter<R> {
     }
 
     /// Checks the virtual fields of a write after the hooks, with `data` (as
-    /// the hooks left it) over the stored record (`stored`, on update):
+    /// the hooks left it) over the stored record (`stored`, on update), and
+    /// the inputs the form's conditions hide before and after the write
+    /// (from `apply_conditions`: the values the user's form holds, as for
+    /// every input):
     /// - each sent field not hidden by the conditions (a hidden one is dropped);
     /// - on create, a required field that is shown and not sent;
     /// - on update, a field not sent whose `DEPENDS_ON` inputs change, or that
@@ -61,6 +64,7 @@ impl<R: Resource> ResourceAdapter<R> {
     ///   the record's lock) is checked, and refused with one generic message.
     ///
     /// Returns the values to save and the media they refer to.
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn check_virtuals(
         &self,
         ctx: &Ctx,
@@ -69,14 +73,13 @@ impl<R: Resource> ResourceAdapter<R> {
         sent: Vec<VirtualValue>,
         data: &Data,
         stored: Option<(&Model<R>, &Data)>,
+        (hidden_before, hidden): (&std::collections::BTreeSet<String>, &std::collections::BTreeSet<String>),
     ) -> AppResult<(Vec<VirtualValue>, Vec<crate::engine::repeater::MediaReference>)> {
         if self.virtuals.is_empty() {
             return Ok(Default::default());
         }
         let mut written = stored.map(|(_, record)| record.clone()).unwrap_or_default();
         written.extend(data.iter().map(|(k, v)| (k.clone(), v.clone())));
-        let hidden = self.conditions.hidden(&written);
-        let hidden_before = stored.map(|(_, record)| self.conditions.hidden(record)).unwrap_or_default();
         let nodes = self.rich_nodes.get().cloned();
         let mut errors = ValidationErrors::new();
         let mut media = Vec::new();
@@ -187,7 +190,10 @@ impl<R: Resource> ResourceAdapter<R> {
                 },
                 |keyring| keyring.revision(&text),
             );
-            out.insert(v.name.to_owned(), serde_json::json!({ "virtual": true, "bytes": text.len(), "digest": digest }));
+            out.insert(
+                v.name.to_owned(),
+                serde_json::json!({ "virtual": true, "bytes": text.len(), "digest": digest }),
+            );
         }
         Ok(out)
     }
@@ -251,7 +257,12 @@ impl<R: Resource> ResourceAdapter<R> {
 
     /// Removes what the virtual fields stored, before the record's row is
     /// deleted for good.
-    pub(super) async fn delete_virtuals(&self, ctx: &Ctx, txn: &DatabaseTransaction, model: &Model<R>) -> AppResult<()> {
+    pub(super) async fn delete_virtuals(
+        &self,
+        ctx: &Ctx,
+        txn: &DatabaseTransaction,
+        model: &Model<R>,
+    ) -> AppResult<()> {
         for v in &self.virtuals {
             v.handler.delete(ctx, txn, model).await?;
         }

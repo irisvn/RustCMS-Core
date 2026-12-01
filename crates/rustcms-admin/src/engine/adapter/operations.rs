@@ -737,7 +737,7 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
         let mut input = self.accept_input(&wctx, Operation::Create, input)?;
         // Conditions (ADR 0037) on the input and the columns' defaults.
         let bound_field = bound.as_ref().map(|(field, _)| field.as_str());
-        let (_, hidden) = self.apply_conditions(&wctx, Operation::Create, &mut input, None, bound_field)?;
+        let (hidden_before, hidden) = self.apply_conditions(&wctx, Operation::Create, &mut input, None, bound_field)?;
         input.extend(fixed.iter().map(|(f, v)| ((*f).to_owned(), v.clone())));
         self.options_locked(&wctx, Operation::Create, options, None, None, &input)?;
         // Relationship repeaters hidden by the form's conditions (ADR 0044).
@@ -752,8 +752,9 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
         {
             return Err(AppError::internal(format!("`{}`: a hook changed the relation key `{field}`", R::SLUG)));
         }
-        let (virtual_values, virtual_media) =
-            self.check_virtuals(&wctx, &txn, Operation::Create, virtual_values, &data, None).await?;
+        let (virtual_values, virtual_media) = self
+            .check_virtuals(&wctx, &txn, Operation::Create, virtual_values, &data, None, (&hidden_before, &hidden))
+            .await?;
         // What is written, hooks included: references are read here; media
         // references (explicit shared locks) are checked last (ADR 0041).
         self.check_relations(&wctx, &txn, &data).await?;
@@ -857,7 +858,7 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
         let mut input = input;
         let record = self.record(&model);
         let viewable = self.policy.allows(&wctx, ability::VIEW, Some(&record)).await;
-        let (_, hidden) =
+        let (hidden_before, hidden) =
             self.apply_conditions(&wctx, Operation::Update, &mut input, Some((&record, viewable)), None)?;
         self.options_locked(&wctx, Operation::Update, options, Some(key), Some((&record, viewable)), &input)?;
         // Relationship repeaters hidden by the form's conditions keep their rows (ADR 0044).
@@ -866,7 +867,15 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
         let data = R::mutate_before_update(&wctx, &txn, &model, input).await?;
         self.check_parent_written(&wctx, &data, &parents)?;
         let (virtual_values, virtual_media) = self
-            .check_virtuals(&wctx, &txn, Operation::Update, virtual_values, &data, Some((&model, &record)))
+            .check_virtuals(
+                &wctx,
+                &txn,
+                Operation::Update,
+                virtual_values,
+                &data,
+                Some((&model, &record)),
+                (&hidden_before, &hidden),
+            )
             .await?;
         self.check_relations(&wctx, &txn, &data).await?;
         // Link targets, before the row's foreign keys lock what they reference.
@@ -886,10 +895,17 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
         // Virtual fields last among the writes, under the record's lock (ADR 0046);
         // logged when what they hold changes (as stored before and after).
         let unknown: Vec<_> = virtual_values.iter().map(|(i, _)| (*i, None)).collect();
-        before.extend(self.virtual_audit(&wctx, &txn, &model, &unknown).await?);
+        let virtual_before = self.virtual_audit(&wctx, &txn, &model, &unknown).await?;
         let saved: Vec<_> = virtual_values.iter().map(|(i, v)| (*i, Some(v.clone()))).collect();
         self.save_virtuals(&wctx, &txn, &model, virtual_values).await?;
-        let virtual_after = self.virtual_audit(&wctx, &txn, &model, &saved).await?;
+        let mut virtual_after = self.virtual_audit(&wctx, &txn, &model, &saved).await?;
+        // Not loaded before: nothing to compare with, nothing claimed changed.
+        for (name, value) in &virtual_before {
+            if value.get("unloaded").is_some() {
+                virtual_after.insert(name.clone(), value.clone());
+            }
+        }
+        before.extend(virtual_before);
         // Media last, the rows' and the virtual fields' with the record's: the media
         // resource ranks after every other (ADR 0041, 0044, 0046).
         let mut row_media: Vec<_> = row_outcomes.iter_mut().flat_map(|(_, o)| std::mem::take(&mut o.media)).collect();

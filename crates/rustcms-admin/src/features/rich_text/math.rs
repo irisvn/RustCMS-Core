@@ -90,10 +90,8 @@ pub fn parse_formula(latex: &str) -> Result<MathNode, FormulaError> {
 /// The formula as a MathML element: drawn by browsers as it is, every text
 /// escaped, no style; the LaTeX it came from in an annotation.
 pub fn to_mathml(node: &MathNode, latex: &str, block: bool) -> String {
-    let mut out = format!(
-        "<math display=\"{}\" displaystyle=\"true\"><semantics>",
-        if block { "block" } else { "inline" }
-    );
+    let mut out =
+        format!("<math display=\"{}\" displaystyle=\"true\"><semantics>", if block { "block" } else { "inline" });
     element(node, &mut out);
     out.push_str("<annotation encoding=\"application/x-tex\">");
     out.push_str(&escape(latex));

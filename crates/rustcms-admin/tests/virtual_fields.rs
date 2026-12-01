@@ -445,6 +445,28 @@ mod boot {
         );
     }
 
+    mod not_placed {
+        use super::*;
+        handler!(V, "answers", "acme/v", []);
+        bad!(
+            refused,
+            "virtual field `answers` is not in the form",
+            form: Form::new().schema(components![TextInput::make("title")]),
+            virtuals: vec![Virtual::of::<V>()]
+        );
+    }
+
+    mod required_on_the_input {
+        use super::*;
+        handler!(V, "answers", "acme/v", []);
+        bad!(
+            refused,
+            "VirtualInput `answers` takes no options",
+            form: Form::new().schema(components![VirtualInput::make("answers").required()]),
+            virtuals: vec![Virtual::of::<V>()]
+        );
+    }
+
     mod undeclared_node {
         use super::*;
         handler!(V, "answers", "acme/v", []);
@@ -473,7 +495,8 @@ mod boot {
         bad!(
             refused,
             "virtual fields cannot be in a row",
-            form: Form::new().schema(components![Repeater::make("rows").schema(components![VirtualInput::make("answers")])]),
+            form: Form::new().schema(components![VirtualInput::make("answers"),
+                Repeater::make("rows").schema(components![VirtualInput::make("answers")])]),
             virtuals: vec![Virtual::of::<V>()]
         );
     }
@@ -509,7 +532,12 @@ mod generated {
             Ok(Value::Null)
         }
         async fn validate(
-            _: &Ctx, _: &DatabaseTransaction, value: Value, _: &Data, _: Option<&question::Model>, _: &mut Checker,
+            _: &Ctx,
+            _: &DatabaseTransaction,
+            value: Value,
+            _: &Data,
+            _: Option<&question::Model>,
+            _: &mut Checker,
         ) -> AppResult<Value> {
             Ok(value)
         }
@@ -531,6 +559,48 @@ mod generated {
             vec![Virtual::of::<PlainAnswers>()]
         }
     }
+
+    db_test!(a_generated_view_page_draws_them_with_a_custom_entry, |db: TestDb| async move {
+        let registry = Registry::new().register::<Plain>().finish();
+        let ctx = Ctx::new(db.conn().clone(), admin(), registry.clone());
+        let plain = registry.get("plain").unwrap().clone();
+        let backend = db.conn().get_database_backend();
+        rustcms_testing::create_table(
+            db.conn(),
+            &sea_orm::Schema::new(backend).create_table_from_entity(question::Entity),
+        )
+        .await;
+        rustcms_testing::create_table(
+            db.conn(),
+            &sea_orm::Schema::new(backend)
+                .create_table_from_entity(rustcms_core::models::audit_log::Entity)
+                .if_not_exists()
+                .to_owned(),
+        )
+        .await;
+        // A record's view page (lists ask for `view` without one).
+        use sea_orm::{ActiveModelTrait, ActiveValue::Set};
+        let record = question::ActiveModel {
+            title: Set("Q".into()),
+            kind: Set("multi".into()),
+            rows: Set(None),
+            ..Default::default()
+        }
+        .insert(db.conn())
+        .await
+        .unwrap();
+        let key = record.id.to_string();
+        let schema =
+            serde_json::to_value(plain.schema(&ctx, SchemaOperation::View, Some(&key)).await.unwrap()).unwrap();
+        let entry = schema["infolist"]["components"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{:?}", schema.as_object().unwrap().keys().collect::<Vec<_>>()))
+            .iter()
+            .find(|c| c["name"] == json!("answers"))
+            .unwrap();
+        assert_eq!(entry["type"], json!("custom_entry"));
+        assert_eq!(entry["widget"], json!("acme/answers"));
+    });
 
     db_test!(virtual_fields_end_a_generated_form, |db: TestDb| async move {
         let registry = Registry::new().register::<Plain>().finish();
@@ -720,7 +790,11 @@ db_test!(a_dependency_change_rechecks_the_stored_value, |db: TestDb| async move 
     // Shown again (open → multi) and empty: required.
     questions.update(&ctx, &q.key, data(json!({"kind": "open", "answers": []}))).await.unwrap();
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-    answer::Entity::delete_many().filter(answer::Column::QuestionId.eq(q.key.parse::<i32>().unwrap())).exec(db.conn()).await.unwrap();
+    answer::Entity::delete_many()
+        .filter(answer::Column::QuestionId.eq(q.key.parse::<i32>().unwrap()))
+        .exec(db.conn())
+        .await
+        .unwrap();
     questions.update(&ctx, &q.key, data(json!({"kind": "multi"}))).await.unwrap();
 });
 
@@ -750,7 +824,10 @@ db_test!(rich_text_in_the_value_goes_through_the_core, |db: TestDb| async move {
     let (ctx, questions) = questions(&db).await;
     let doc = json!({"type": "doc", "version": 3, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "x"}]}]});
     let q = questions
-        .create(&ctx, data(json!({"title": "Q", "kind": "multi", "answers": [{"text": "A", "correct": true, "note": doc}]})))
+        .create(
+            &ctx,
+            data(json!({"title": "Q", "kind": "multi", "answers": [{"text": "A", "correct": true, "note": doc}]})),
+        )
         .await
         .unwrap();
     // Stored in the lowest version it needs.
@@ -758,7 +835,8 @@ db_test!(rich_text_in_the_value_goes_through_the_core, |db: TestDb| async move {
     let note = answer::Entity::find().one(db.conn()).await.unwrap().unwrap().note.unwrap();
     assert_eq!(note["version"], json!(1));
     // A node the field does not accept: refused under its path.
-    let bad = json!({"type": "doc", "version": 3, "content": [{"type": "paragraph", "content": [{"type": "app.other"}]}]});
+    let bad =
+        json!({"type": "doc", "version": 3, "content": [{"type": "paragraph", "content": [{"type": "app.other"}]}]});
     let err = questions
         .update(&ctx, &q.key, data(json!({"answers": [{"text": "A", "correct": true, "note": bad}]})))
         .await
@@ -773,8 +851,11 @@ db_test!(who_may_write_it_is_its_own_rule, |db: TestDb| async move {
         .await
         .unwrap();
     // May update questions, not their answers (`questions.answers`).
-    let editor = rustcms_core::Principal { id: "7".into(), guard: "admin".into(), ..Default::default() }
-        .with(&["questions.view_any", "questions.view", "questions.update"]);
+    let editor = rustcms_core::Principal { id: "7".into(), guard: "admin".into(), ..Default::default() }.with(&[
+        "questions.view_any",
+        "questions.view",
+        "questions.update",
+    ]);
     let ctx = Ctx::new(db.conn().clone(), editor, admin_ctx.registry.clone());
     let err = questions.update(&ctx, &q.key, data(json!({"answers": []}))).await.unwrap_err();
     assert_eq!(errors(err), [pair("answers", "is not allowed")]);
@@ -813,7 +894,10 @@ db_test!(one_record_carries_its_virtual_fields_lists_do_not, |db: TestDb| async 
 db_test!(a_failing_load_leaves_the_field_out_and_says_so, |db: TestDb| async move {
     let (ctx, questions) = questions(&db).await;
     let created = questions
-        .create(&ctx, data(json!({"title": "unloadable", "kind": "multi", "answers": [{"text": "A", "correct": true}]})))
+        .create(
+            &ctx,
+            data(json!({"title": "unloadable", "kind": "multi", "answers": [{"text": "A", "correct": true}]})),
+        )
         .await
         .unwrap();
     // The write committed; the response says the field was not loaded.
@@ -846,14 +930,23 @@ async fn history(db: &TestDb, key: &str) -> Vec<(String, Value)> {
 db_test!(a_virtual_field_is_logged_as_size_and_digest_when_it_changes, |db: TestDb| async move {
     let (ctx, questions) = questions(&db).await;
     let q = questions
-        .create(&ctx, data(json!({"title": "Q", "kind": "multi", "answers": [{"text": "secret answer", "correct": true}]})))
+        .create(
+            &ctx,
+            data(json!({"title": "Q", "kind": "multi", "answers": [{"text": "secret answer", "correct": true}]})),
+        )
         .await
         .unwrap();
     let a = ids(&db, &q.key).await[0];
     // Sent again unchanged: nothing logged.
-    questions.update(&ctx, &q.key, data(json!({"answers": [{"id": a, "text": "secret answer", "correct": true}]}))).await.unwrap();
+    questions
+        .update(&ctx, &q.key, data(json!({"answers": [{"id": a, "text": "secret answer", "correct": true}]})))
+        .await
+        .unwrap();
     // Changed: logged, never its content.
-    questions.update(&ctx, &q.key, data(json!({"answers": [{"id": a, "text": "other", "correct": true}]}))).await.unwrap();
+    questions
+        .update(&ctx, &q.key, data(json!({"answers": [{"id": a, "text": "other", "correct": true}]})))
+        .await
+        .unwrap();
     let entries = history(&db, &q.key).await;
     let events: Vec<&str> = entries.iter().map(|(e, _)| e.as_str()).collect();
     assert_eq!(events, ["created", "updated"]);
@@ -927,8 +1020,11 @@ db_test!(only_a_user_who_may_write_it_is_held_to_it, |db: TestDb| async move {
     // An open question: no answers (hidden, not required).
     let q = questions.create(&admin_ctx, data(json!({"title": "Q", "kind": "open"}))).await.unwrap();
     // An editor who may not write answers shows them (open → multi): not blocked by `required`.
-    let editor = rustcms_core::Principal { id: "7".into(), guard: "admin".into(), ..Default::default() }
-        .with(&["questions.view_any", "questions.view", "questions.update"]);
+    let editor = rustcms_core::Principal { id: "7".into(), guard: "admin".into(), ..Default::default() }.with(&[
+        "questions.view_any",
+        "questions.view",
+        "questions.update",
+    ]);
     let ctx = Ctx::new(db.conn().clone(), editor, admin_ctx.registry.clone());
     questions.update(&ctx, &q.key, data(json!({"kind": "multi"}))).await.unwrap();
 });

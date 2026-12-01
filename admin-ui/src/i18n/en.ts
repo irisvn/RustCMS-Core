@@ -523,7 +523,7 @@ export const en = {
   "list.confirmForce": "\"{record}\" will be deleted permanently. This cannot be undone.",
   "form.widgetMissing": "cannot be edited here: its widget is not available",
   "form.fieldMissing": "This field needs an extension that is not loaded: it is not changed.",
-  "form.fieldUnloaded": "This field could not be loaded: reload the page to edit it (saving keeps it as it is).",
+  "form.fieldUnloaded": "This field is not available here (it could not be loaded, or the record cannot be viewed): saving keeps it as it is.",
   "form.duplicateKey": "has the key \"{key}\" twice",
   "form.unsafeValue": "has a value that cannot be kept exactly",
   "form.unsafeJson": "has numbers that cannot be kept exactly; store them as strings",

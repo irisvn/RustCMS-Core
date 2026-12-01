@@ -10,6 +10,8 @@ import { useApi } from "@/api/context";
 import type { ComponentSchema, Condition, Data, EntrySchema, InfolistSchema, JsonValue, LinkPage } from "@/api/types";
 import { Badge, badgeColor } from "@/components/ui/badge";
 import { ScriptView } from "@/components/custom";
+import { reactField, reactView, view } from "@/lib/widgets";
+import { FieldEntry } from "./virtual-field";
 import { cn } from "@/lib/utils";
 import { asShownDocument } from "@/lib/rich-text";
 import type { DocNode } from "@/lib/rich-text";
@@ -160,6 +162,10 @@ function EntryValue({ entry, ctx }: { entry: EntrySchema; ctx: Context }) {
 
 function Shown({ entry, value, ctx }: { entry: EntrySchema; value: JsonValue; ctx: Context }) {
   const t = useT();
+  // A virtual field (ADR 0046) with no entry script: its field's `view`.
+  if (entry.type === "custom_entry" && entry.widget && !reactView("entry", entry.widget) && !view("entry", entry.widget) && reactField(entry.widget)) {
+    return <FieldEntry name={entry.name} label={entry.label} widget={entry.widget} value={value} record={ctx.data} recordKey={ctx.recordKey} />;
+  }
   if (entry.type === "custom_entry" && entry.widget) {
     return (
       <ScriptView kind="entry" name={entry.widget} data={value} record={ctx.data} props={entry.props}

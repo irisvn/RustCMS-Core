@@ -52,8 +52,9 @@ with a `CustomEntry` of the same name.
 `.rich_nodes([..])` (the [application elements](media.md#application-elements)
 its rich text may hold) and `.collection(..)` (where its files go).
 `VirtualInput::make(name)` places it in the form, with `.help(..)`,
-`.column_span(..)` and `.shown_when(..)`; a generated form places every
-virtual field at its end.
+`.column_span(..)` and `.shown_when(..)` (its rules belong to the declaration:
+`VirtualInput` takes no `.required()`, options or bounds). Every declared
+virtual field is placed once; a generated form places them at its end.
 
 ### Checking
 
@@ -83,7 +84,8 @@ could rewrite another's rows.
 In a create or an update, after the request's columns are checked:
 
 1. the virtual fields leave the input; one the user may not write is refused
-   (`is not allowed`), one its conditions hide is dropped;
+   (`is not allowed`), one its conditions hide (as the user's form evaluates
+   them) is dropped;
 2. `mutate_before_*`, then **`validate`** of each field sent (errors come back
    with a 422; a request with bad columns and a bad virtual value answers the
    columns first);
@@ -100,7 +102,8 @@ record: edit it`), never the details (they describe stored data).
 
 `save` writes **only your own tables keyed by the record**, never a
 registered resource (its policy, scope and audit would be skipped). Anything
-else that writes those tables (a route, a job) locks the record first with
+else that writes those tables (a route, a job) opens its transaction with
+`rustcms::db::begin_write` and locks the record first with
 `ctx.lock_record::<R>(txn, key)`, so writes never interleave.
 
 ### Reading
@@ -120,8 +123,9 @@ field under `.readable(..)` or `.audit_redact()` is redacted.
 ## The field in the panel
 
 `registerField(name, { edit, view? })` (SDK `ui` 6, `Requires { ui: 6 }`)
-registers the components. `edit` draws the field in create and edit forms,
-`view` on view pages (also inside a form shown read-only). Both get
+registers the components. `edit` draws the field in create and edit forms;
+`view` draws it on view pages (without `view`, nothing is shown there) and in
+a form the user may not change (without `view`, `edit` disabled). Both get
 `FieldProps`:
 
 | Prop | |
@@ -140,17 +144,23 @@ Values are frozen: build a new value, never change the one you were given.
 A field whose extension is not loaded, or that throws, is shown as
 unavailable and is not sent.
 
-On a view page declared with an [infolist](infolists.md), show the field with
-`CustomEntry::make(name, "vendor/name")` and `registerEntry`: its value comes
-with the record.
+A view page made from the form shows the field with its `view`. On a view
+page declared with an [infolist](infolists.md), add
+`CustomEntry::make(name, "vendor/name")` with the field's widget name: its
+`view` draws it (an entry registered with `registerEntry` under that name
+draws it instead). Its value comes with the record.
 
 ## Not supported
 
 - Virtual fields inside repeater rows, and resources with virtual fields as
   the rows of a relationship repeater (refused at boot: those rows are written
   without them).
-- Other inputs' conditions, computed rules and form reactions reading or
-  patching a virtual field (refused at boot).
+- Other inputs' conditions, computed rules and form reactions reading a
+  virtual field (refused at boot); a reaction patching one is refused when it
+  runs.
+- Only users who may write the field are held to `required` and to the
+  re-check of a `DEPENDS_ON` change. The extension's `values` never hold
+  secrets, passwords or write-only inputs.
 - CSV imports (they never carry a virtual field); actions write through their
   own handler (no `validate`: an action changing a `DEPENDS_ON` input keeps
   the field's data valid itself).

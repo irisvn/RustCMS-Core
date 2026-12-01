@@ -34,9 +34,7 @@ impl VirtualField for Highlights {
             .all(txn)
             .await?;
         Ok(Value::Array(
-            rows.into_iter()
-                .map(|h| json!({"id": h.id, "title": h.title, "text": h.text, "image": h.image}))
-                .collect(),
+            rows.into_iter().map(|h| json!({"id": h.id, "title": h.title, "text": h.text, "image": h.image})).collect(),
         ))
     }
 
@@ -115,7 +113,8 @@ impl VirtualField for Highlights {
     /// updated, others inserted, the rest deleted.
     async fn save(_ctx: &Ctx, txn: &DatabaseTransaction, record: &category::Model, value: Value) -> AppResult<()> {
         let items = value.as_array().cloned().unwrap_or_default();
-        let kept: Vec<i32> = items.iter().filter_map(|i| i["id"].as_i64().and_then(|id| i32::try_from(id).ok())).collect();
+        let kept: Vec<i32> =
+            items.iter().filter_map(|i| i["id"].as_i64().and_then(|id| i32::try_from(id).ok())).collect();
         highlight::Entity::delete_many()
             .filter(highlight::Column::CategoryId.eq(record.id))
             .filter(highlight::Column::Id.is_not_in(kept))

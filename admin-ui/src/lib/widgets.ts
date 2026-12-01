@@ -250,6 +250,9 @@ export function reactField(name: string | undefined): FieldRenderer | undefined 
   return name && !failedFields.has(name) ? fields.get(name) : undefined;
 }
 
+/** Whether field `name` threw (it is then shown as unavailable). */
+export const fieldFailed = (name: string | undefined) => !!name && failedFields.has(name);
+
 /** A field that threw: shown as unavailable and never sent from now on. */
 export function markFieldFailed(name: string, error: unknown): void {
   console.error(`rustcms: field ${name} failed`, error);

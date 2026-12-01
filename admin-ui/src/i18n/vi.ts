@@ -522,7 +522,7 @@ export const vi: Record<keyof typeof en, string> = {
   "list.confirmForce": "\"{record}\" sẽ bị xoá vĩnh viễn. Không thể hoàn tác.",
   "form.widgetMissing": "không sửa được ở đây: thiếu widget hiển thị",
   "form.fieldMissing": "Trường này cần một extension chưa được nạp: giá trị của nó được giữ nguyên.",
-  "form.fieldUnloaded": "Không nạp được trường này: tải lại trang để sửa (lưu sẽ giữ nguyên nó).",
+  "form.fieldUnloaded": "Trường này không dùng được ở đây (không nạp được, hoặc không được xem bản ghi): lưu sẽ giữ nguyên nó.",
   "form.duplicateKey": "có khoá \"{key}\" hai lần",
   "form.unsafeValue": "có giá trị không giữ được chính xác",
   "form.unsafeJson": "có số không giữ được chính xác; hãy lưu dưới dạng chuỗi",
