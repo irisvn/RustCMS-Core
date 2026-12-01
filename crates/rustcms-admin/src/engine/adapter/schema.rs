@@ -560,10 +560,11 @@ impl<R: Resource> ResourceAdapter<R> {
         }
         let initial = (op == SchemaOperation::Create).then(|| v.handler.initial(ctx)).filter(|i| !i.is_null());
         let rich_nodes = match self.rich_nodes.get() {
-            Some(nodes) if !v.rich_nodes.is_empty() => rich_node_schemas(
-                crate::rich_text::Accepts { nodes, only: Some(&v.rich_nodes) },
-                &|text| ctx.t_in(R::SLUG, text),
-            ),
+            Some(nodes) if !v.rich_nodes.is_empty() => {
+                rich_node_schemas(crate::rich_text::Accepts { nodes, only: Some(&v.rich_nodes) }, &|text| {
+                    ctx.t_in(R::SLUG, text)
+                })
+            }
             _ => Vec::new(),
         };
         let label = input.label.clone().or_else(|| v.label.clone()).unwrap_or_else(|| humanize(v.name));

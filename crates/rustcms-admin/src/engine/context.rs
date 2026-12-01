@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use rustcms_core::{AppError, AppResult, Principal};
 use rustcms_core::audit::{AuditActor, AuditContext, AuditEntry, RequestMeta};
 use rustcms_core::i18n::Translator;
+use rustcms_core::{AppError, AppResult, Principal};
 use sea_orm::{DatabaseConnection, DatabaseExecutor, DatabaseTransaction};
 
 use crate::registry::Registry;
@@ -54,9 +54,15 @@ impl Ctx {
     /// Locks the record `key` of resource `R` until `txn` commits (in key
     /// order with the engine's own writes). Code that writes what a virtual
     /// field of `R` stores (a route, a job) takes this lock first, as the
-    /// record's saves do (ADR 0046), so the two never interleave. Not found:
-    /// [`AppError::NotFound`]. It checks no permission: authorize first.
-    pub async fn lock_record<R: crate::Resource>(&self, txn: &sea_orm::DatabaseTransaction, key: &str) -> AppResult<()> {
+    /// record's saves do (ADR 0046), so the two never interleave. Open `txn`
+    /// with `rustcms::db::begin_write`: on SQLite that transaction holds the
+    /// database write lock (a plain `begin` does not, and is not serialized).
+    /// Not found: [`AppError::NotFound`]. It checks no permission: authorize first.
+    pub async fn lock_record<R: crate::Resource>(
+        &self,
+        txn: &sea_orm::DatabaseTransaction,
+        key: &str,
+    ) -> AppResult<()> {
         let resource = self
             .registry
             .get(R::SLUG)

@@ -170,8 +170,12 @@ pub trait VirtualField: Send + Sync + 'static {
     /// Writes the value `validate` returned (insert, update, delete) to the
     /// application's own tables keyed by the record, never to a registered
     /// resource.
-    async fn save(ctx: &Ctx, txn: &DatabaseTransaction, record: &ModelOf<Self::Resource>, value: Value)
-    -> AppResult<()>;
+    async fn save(
+        ctx: &Ctx,
+        txn: &DatabaseTransaction,
+        record: &ModelOf<Self::Resource>,
+        value: Value,
+    ) -> AppResult<()>;
 
     /// The record is deleted for good: removes what `save` stored, before the
     /// record's row. Default: nothing (the application's foreign keys cascade).

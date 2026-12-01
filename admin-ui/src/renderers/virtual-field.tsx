@@ -9,7 +9,7 @@ import { useWatch } from "react-hook-form";
 import type { InputSchema } from "@/api/types";
 import { Alert } from "@/components/ui/alert";
 import { t as translate, useLocale, useT } from "@/i18n";
-import { markFieldFailed, reactField, subscribeWidgets, translateExtension } from "@/lib/widgets";
+import { fieldFailed, markFieldFailed, reactField, subscribeWidgets, translateExtension } from "@/lib/widgets";
 import { type FormValues, wireValues } from "@/schema/form";
 import { isResourceSecret } from "@/schema/secrets";
 import type { FormContext } from "./form";
@@ -58,7 +58,10 @@ export function VirtualFieldWidget({ id, input, ctx, value, onChange, disabled, 
   const all = useWatch({ control: ctx.control }) as FormValues;
   // The form's values, never its secrets (ADR 0030): no extension reads a key being typed.
   const others = useMemo(
-    () => (inputs ?? []).filter((i) => i.type !== "virtual" && i.type !== "secret" && i.type !== "secret_map" && !isResourceSecret(i)),
+    () => (inputs ?? []).filter((i) =>
+      i.type !== "virtual" && i.type !== "secret" && i.type !== "secret_map" && !isResourceSecret(i)
+      // Nor what is typed and never shown: passwords, write-only inputs.
+      && i.mode !== "password" && !i.writeOnly),
     [inputs],
   );
   // Copies: freezing must not touch the form's own state.
@@ -67,15 +70,16 @@ export function VirtualFieldWidget({ id, input, ctx, value, onChange, disabled, 
   const errors = useMemo(() => deepFreeze(errorsOf(ctx, input.name)), [ctx, input.name]);
   const mode = ctx.record === undefined ? "create" : "edit";
   if (!renderer) {
-    return <Alert variant="warning" id={id}>{t("form.fieldMissing")}</Alert>;
+    // Failed (it threw): unavailable; never registered: its extension is missing.
+    return <Alert variant="warning" id={id}>{fieldFailed(input.widget) ? t("custom.unavailable") : t("form.fieldMissing")}</Alert>;
   }
   // The record came without it (it could not be loaded): never edited, never sent.
   if (value === "" && mode === "edit") {
     return <Alert variant="warning" id={id}>{t("form.fieldUnloaded")}</Alert>;
   }
+  // A form the user may not change (or while it saves) draws `view`, else `edit` disabled:
+  // never unmounted, so its state survives a save. View pages draw it as an entry (`FieldEntry`).
   const readOnly = ctx.readOnly || disabled;
-  // View pages draw `view`, or nothing; a form the user may not change draws `view`, else `edit` disabled.
-  if (ctx.readOnly && !renderer.view) return null;
   const Drawn = (readOnly && renderer.view ? renderer.view : renderer.edit) as ComponentType<Record<string, unknown>>;
   return (
     <FieldBoundary name={input.widget ?? input.name} fallback={<Alert variant="warning" id={id}>{t("custom.unavailable")}</Alert>}>
@@ -99,6 +103,33 @@ export function VirtualFieldWidget({ id, input, ctx, value, onChange, disabled, 
         t={translateExtension}
         locale={locale}
       />
+    </FieldBoundary>
+  );
+}
+
+/**
+ * A virtual field on a view page (a custom entry naming it): its `view`, with
+ * the record's values. Nothing when the field registered no `view`.
+ */
+export function FieldEntry({ name, label, widget, value, record, recordKey }: {
+  name: string;
+  label: string;
+  widget: string;
+  value: unknown;
+  record: Record<string, unknown>;
+  recordKey?: string;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const renderer = useSyncExternalStore(subscribeWidgets, () => reactField(widget));
+  const values = useMemo(() => deepFreeze(structuredClone(record)), [record]);
+  const parsed = useMemo(() => deepFreeze(structuredClone(value ?? null)), [value]);
+  if (!renderer?.view) return null;
+  const View = renderer.view as ComponentType<Record<string, unknown>>;
+  return (
+    <FieldBoundary name={widget} fallback={<Alert variant="warning">{t("custom.unavailable")}</Alert>}>
+      <View id={`entry-${name}`} label={label} value={parsed} onChange={() => {}} values={values} errors={{}} disabled invalid={false}
+        onBusy={() => {}} mode="edit" record={recordKey} richNodes={[]} t={translateExtension} locale={locale} />
     </FieldBoundary>
   );
 }

@@ -7,6 +7,7 @@ import { type UseFormReturn, useForm } from "react-hook-form";
 import type { InputSchema } from "@/api/types";
 import { registerField, reactField, resetWidgets } from "@/lib/widgets";
 import { Components } from "@/renderers/form";
+import { FieldEntry } from "@/renderers/virtual-field";
 import { t } from "@/i18n";
 import { type FormValues, defaultValues, fromFormValue, payloadOf, toFormValue } from "@/schema/form";
 
@@ -123,19 +124,23 @@ describe("the field in a form", () => {
     expect(seen?.errors).toEqual({ "0.text": "is required" });
   });
 
-  it("is drawn on view pages by its `view` only, and never sees secrets", () => {
+  it("stays drawn, disabled, in a form it cannot change (a save in flight), and never sees secrets", () => {
     register();
+    let disabled: unknown = null;
+    registerField("acme/probe", { edit: ((p: { disabled: boolean }) => { disabled = p.disabled; return null; }) as never }, { ui: 6 }, 6);
+    const probe = { ...answers, widget: "acme/probe" } as InputSchema;
     function ReadOnly() {
-      const form = useForm<FormValues>({ defaultValues: defaultValues(inputs, { kind: "multi", answers: [] }) });
-      return <Components components={inputs} ctx={{ slug: "questions", record: "1", control: form.control, errors: {}, readOnly: true }} />;
+      const form = useForm<FormValues>({ defaultValues: defaultValues([kind, probe], { kind: "multi", answers: [] }) });
+      return <Components components={[kind, probe]} ctx={{ slug: "questions", record: "1", control: form.control, errors: {}, readOnly: true }} />;
     }
     render(<ReadOnly />);
-    expect(seen).toBeNull();
+    expect(disabled).toBe(true);
     cleanup();
+    const password = { ...kind, name: "pin", label: "Pin", mode: "password" } as unknown as InputSchema;
     const secret = { type: "secret", name: "token", label: "Token", valueType: "secret", nullable: true, disabled: false, rules: [], columnSpan: 1 } as unknown as InputSchema;
     function WithSecret() {
-      const form = useForm<FormValues>({ defaultValues: { kind: "multi", answers: "[]", token: JSON.stringify({ state: "set", intent: { kind: "replace", value: "sk-123" } }) } });
-      return <Components components={[kind, secret, answers]} ctx={{ slug: "questions", record: "1", control: form.control, errors: {} }} />;
+      const form = useForm<FormValues>({ defaultValues: { kind: "multi", answers: "[]", pin: "1234", token: JSON.stringify({ state: "set", intent: { kind: "replace", value: "sk-123" } }) } });
+      return <Components components={[kind, secret, password, answers]} ctx={{ slug: "questions", record: "1", control: form.control, errors: {} }} />;
     }
     render(<WithSecret />);
     expect(seen?.values).toEqual({ kind: "multi" });
@@ -155,5 +160,21 @@ describe("the field in a form", () => {
     register();
     const initial = { ...answers, default: [{ text: "", correct: false }] } as InputSchema;
     expect(defaultValues([kind, initial])).toEqual({ kind: "", answers: '[{"text":"","correct":false}]' });
+  });
+});
+
+describe("on view pages", () => {
+  it("is drawn by its field's `view` from a custom entry, else nothing", () => {
+    let shown: unknown = null;
+    registerField("acme/answers", {
+      edit: (() => null) as never,
+      view: ((p: { value: unknown; values: Record<string, unknown> }) => { shown = [p.value, p.values.kind]; return null; }) as never,
+    }, { ui: 6 }, 6);
+    render(<FieldEntry name="answers" label="Answers" widget="acme/answers" value={[{ text: "a" }]} record={{ kind: "multi" }} recordKey="1" />);
+    expect(shown).toEqual([[{ text: "a" }], "multi"]);
+    cleanup();
+    registerField("acme/plain", { edit: (() => null) as never }, { ui: 6 }, 6);
+    const { container } = render(<FieldEntry name="x" label="X" widget="acme/plain" value={1} record={{}} />);
+    expect(container.innerHTML).toBe("");
   });
 });

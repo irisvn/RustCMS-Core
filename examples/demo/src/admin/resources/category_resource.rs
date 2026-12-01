@@ -119,9 +119,11 @@ impl Resource for CategoryResource {
 
     // #region virtual-fields
     fn virtual_fields() -> Vec<Virtual<Self>> {
-        vec![Virtual::of::<crate::admin::fields::category_highlights::Highlights>()
-            .label("Highlights")
-            .collection("post-content")]
+        vec![
+            Virtual::of::<crate::admin::fields::category_highlights::Highlights>()
+                .label("Highlights")
+                .collection("post-content"),
+        ]
     }
     // #endregion virtual-fields
 

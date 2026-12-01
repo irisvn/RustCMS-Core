@@ -255,4 +255,11 @@ the tables and never wait on each other in a cycle.
 - The demo's `categories` carry a virtual field (`highlights`, its own table),
   drawn by the React extension; `posts` cannot (a relationship repeater's
   rows).
+- Second review: visibility of a virtual field follows the conditions as the
+  user's form evaluates them (`apply_conditions`), as for columns; every
+  declared field must be placed; `VirtualInput` takes no rules of its own; a
+  read-only form draws `view` (else `edit` disabled) and never unmounts the
+  field; a view page made from the form draws it as a custom entry of its
+  widget (the field's `view`); `values` leave out secrets, passwords and
+  write-only inputs; `Ctx::lock_record` needs a `begin_write` transaction.
 

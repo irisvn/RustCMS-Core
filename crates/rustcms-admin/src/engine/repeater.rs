@@ -153,7 +153,9 @@ impl Rows {
                 InputType::FileUpload => RowRule::Media { rule: content.media_rule(), required: input.required },
                 InputType::RichEditor => RowRule::RichText { nodes: content.nodes.clone(), required: input.required },
                 InputType::Secret | InputType::SecretMap | InputType::BelongsToMany | InputType::Virtual => {
-                    panic!("{here}: `{input_name}`: secrets, belongs-to-many inputs and virtual fields cannot be in a row")
+                    panic!(
+                        "{here}: `{input_name}`: secrets, belongs-to-many inputs and virtual fields cannot be in a row"
+                    )
                 }
                 InputType::Repeater => {
                     let nested = input.repeater.as_deref().expect("repeaters have a spec");

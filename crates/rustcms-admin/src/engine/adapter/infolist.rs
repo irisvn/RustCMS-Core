@@ -214,8 +214,18 @@ pub(super) fn from_form<C: ColumnTrait>(
     form: &Form,
     fields: &[Field],
     columns: &HashMap<String, ColumnInfo<C>>,
+    virtuals: &HashMap<&'static str, &'static str>,
 ) -> Infolist {
     let components = entries_of(&form.components, &|input| {
+        // A virtual field (ADR 0046): drawn by its field's `view` (a custom entry of its widget).
+        if input.kind == InputType::Virtual {
+            let mut entry = Entry::new(input.name.clone(), EntryType::CustomEntry);
+            entry.label = input.label.clone();
+            entry.column_span = input.column_span;
+            entry.shown_when = input.shown_when.clone();
+            entry.display.widget = Some((*virtuals.get(input.name.as_str())?).to_owned());
+            return Some(entry);
+        }
         // A relationship repeater names a relation: its rows' entries name the child's fields.
         if input.repeater.as_deref().is_some_and(|spec| spec.relationship) {
             return form_entry(input, None);
