@@ -45,6 +45,8 @@
     { "latex": "{}", "mathml": "<mrow><mrow></mrow></mrow>", "plain": "" },
     { "latex": "\\frac \\pi 2", "mathml": "<mrow><mfrac><mi>π</mi><mn>2</mn></mfrac></mrow>", "plain": "π/2" },
     { "latex": "  1 + 1  ", "mathml": "<mrow><mn>1</mn><mo>+</mo><mn>1</mn></mrow>", "plain": "1+1" },
+    { "latex": "x\u0085+\u30001", "mathml": "<mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow>", "plain": "x+1" },
+    { "latex": "\\text{\ufeff}", "mathml": "<mrow><mtext>\ufeff</mtext></mrow>", "plain": "\ufeff" },
     { "latex": "{{{{{{{{1}}}}}}}}", "mathml": "<mrow><mrow><mrow><mrow><mrow><mrow><mrow><mrow><mrow><mn>1</mn></mrow></mrow></mrow></mrow></mrow></mrow></mrow></mrow></mrow>", "plain": "1" }
   ],
   "invalid": [

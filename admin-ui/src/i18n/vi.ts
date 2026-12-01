@@ -109,6 +109,7 @@ export const vi: Record<keyof typeof en, string> = {
   "issue.document_link": "có liên kết không được phép",
   "issue.document_element": "có phần tử không được phép ở đây",
   "issue.document_formula": "có công thức không hợp lệ (ký tự thứ {at})",
+  "issue.document_formula_missing": "có công thức thiếu LaTeX",
   "issue.document_image": "có ảnh không được phép",
   "issue.document_alt": "có mô tả ảnh dài quá {max} ký tự",
   "issue.document_caption": "có chú thích ảnh dài quá {max} ký tự",

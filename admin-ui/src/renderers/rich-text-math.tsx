@@ -3,6 +3,7 @@
 // (`lib/math.ts`). Drawn as MathML elements (browsers draw them with no
 // library and no `style`); edited in a dialog with a palette and a preview.
 import { Node } from "@tiptap/core";
+import { Plugin } from "@tiptap/pm/state";
 import { ReactNodeViewRenderer, type ReactNodeViewProps } from "@tiptap/react";
 import { createElement, useId, useMemo, useRef, useState } from "react";
 import type * as React from "react";
@@ -91,6 +92,51 @@ export function formulaExtensions(onEdit: (position: number) => void) {
       },
       renderHTML({ node }) {
         return [tag, { "data-formula": "", "data-latex": String(node.attrs.latex) }];
+      },
+      addProseMirrorPlugins() {
+        // Documents keep no mark on a formula: bold or a link over a selection
+        // that holds one leaves it unmarked (rather than lost on save).
+        if (inline) {
+          return [new Plugin({
+            appendTransaction: (transactions, _before, state) => {
+              if (!transactions.some((tr) => tr.docChanged)) return null;
+              const marked: number[] = [];
+              state.doc.descendants((node, pos) => {
+                if (node.type.name === "math" && node.marks.length > 0) marked.push(pos);
+              });
+              if (marked.length === 0) return null;
+              const tr = state.tr;
+              for (const pos of marked) tr.removeMark(pos, pos + 1, null);
+              return tr;
+            },
+          })];
+        }
+        // Documents keep no formula on its own line in a callout (at any depth):
+        // one dropped or pasted there becomes a formula inside a paragraph.
+        return [new Plugin({
+          appendTransaction: (transactions, _before, state) => {
+            if (!transactions.some((tr) => tr.docChanged)) return null;
+            const inside: { pos: number; size: number; latex: string }[] = [];
+            state.doc.descendants((node, pos, parent) => {
+              if (node.type.name !== "mathBlock" || !parent) return;
+              const $pos = state.doc.resolve(pos);
+              for (let d = $pos.depth; d > 0; d--) {
+                if ($pos.node(d).type.name === "callout") {
+                  inside.push({ pos, size: node.nodeSize, latex: String(node.attrs.latex) });
+                  return;
+                }
+              }
+            });
+            if (inside.length === 0) return null;
+            const { schema } = state;
+            const tr = state.tr;
+            // From the end: earlier positions stay valid.
+            for (const { pos, size, latex } of inside.reverse()) {
+              tr.replaceWith(pos, pos + size, schema.nodes.paragraph!.create(null, schema.nodes.math!.create({ latex })));
+            }
+            return tr;
+          },
+        })];
       },
       addNodeView() {
         return ReactNodeViewRenderer((props: ReactNodeViewProps) => (

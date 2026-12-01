@@ -5,14 +5,15 @@ import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { PortalContainer } from "./portal";
 
+/** Dialog widths (`size`). */
+const WIDTHS = { sm: "max-w-sm", md: "max-w-md", lg: "max-w-2xl", xl: "max-w-4xl" } as const;
+
 /**
  * Modal built on the native <dialog> (focus trap, Escape, inert background)
  * rather than a library that injects inline styles the CSP would block.
  * A close button sits after the content (opening still focuses the first
  * field); `closeDisabled` blocks it and Escape while the dialog is busy.
  */
-const WIDTHS = { sm: "max-w-sm", md: "max-w-md", lg: "max-w-2xl", xl: "max-w-4xl" } as const;
-
 export function Dialog({
   open,
   onClose,

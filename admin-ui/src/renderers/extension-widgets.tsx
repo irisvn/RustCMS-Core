@@ -142,8 +142,9 @@ export function MediaField({ id, label, value, onChange, rules = {}, disabled, i
   );
 }
 
-// Uploads of every extension share the panel queue's bounds: at most this
-// many at once (the server's limit is shared by every user).
+// Uploads of every extension share one bound, the panel queues' own: at most
+// this many at once among them (each form queue counts its own; the server's
+// limit is shared by every user, and its 429 is sent again).
 let sending = 0;
 const waiting: (() => void)[] = [];
 async function inTurn<T>(run: () => Promise<T>): Promise<T> {
@@ -159,7 +160,8 @@ async function inTurn<T>(run: () => Promise<T>): Promise<T> {
 
 /**
  * Uploads a file to the media library as the forms do: the session's CSRF
- * token, one idempotency key for every attempt, at most two at a time, a 429
+ * token, one idempotency key for every attempt, at most two at a time among
+ * extensions' uploads, a 429
  * sent again after `Retry-After` (a few times). Returns the stored item;
  * throws the server's error otherwise (`ApiError`, 422 with field messages).
  */

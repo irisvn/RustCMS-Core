@@ -56,7 +56,9 @@
     "has an embed with unexpected attributes"
   ],
   "document_formula": [
-    "has an invalid formula (`{reason}` at character {at})",
+    "has an invalid formula (`{reason}` at character {at})"
+  ],
+  "document_formula_missing": [
     "has a formula without its LaTeX"
   ],
   "document_image": [

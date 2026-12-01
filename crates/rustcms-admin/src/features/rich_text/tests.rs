@@ -839,6 +839,8 @@ fn formulas_are_checked() {
     let issue = rustcms_core::i18n::Issue::of("has an invalid formula (`unknown_command` at character 12)");
     assert_eq!(issue.code, "document_formula");
     assert_eq!(issue.params["at"], "12");
+    // Without a position: a code of its own (the panel's text has no `{at}`).
+    assert_eq!(rustcms_core::i18n::Issue::of("has a formula without its LaTeX").code, "document_formula_missing");
 }
 
 #[test]

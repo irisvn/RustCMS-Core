@@ -147,7 +147,8 @@ forms' widgets, controlled and on the same insides as the forms:
 - `MediaField` (`MediaRules`: `multiple`, `max`, `accept`, `maxSize`,
   `preview`, `collection`), `MediaPicker`, `MediaThumb`, `useImageViewer`,
   `useMediaAccess`, and `useMediaUpload()` (CSRF, one idempotency key per
-  file, two at a time across extensions, a 429 sent again after
+  file, two at a time among extensions' uploads (form queues keep their
+  own count), a 429 sent again after
   `Retry-After`). A hook rather than a `host` function: uploads need the
   session.
 - `FormField`, `FieldError`, `RepeaterRow`, `IconButton`

@@ -159,7 +159,7 @@ pub const TEMPLATES: &[(&str, &str)] = &[
     ("document_needs_version", "has the element `{node}`, which needs document version 3"),
     ("document_needs_version", "has a formula, which needs document version 4"),
     ("document_formula", "has an invalid formula (`{reason}` at character {at})"),
-    ("document_formula", "has a formula without its LaTeX"),
+    ("document_formula_missing", "has a formula without its LaTeX"),
     ("max_formulas", "may not have more than {max} formulas"),
     ("document_depth", "is nested too deeply"),
     ("document_structure", "has a list item outside a list"),
