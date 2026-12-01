@@ -45,8 +45,8 @@ Constraints:
   `MAX_NODES`), `MAX_FORMULA = 1000` characters, `MAX_FORMULA_DEPTH = 8`.
 - Messages: "has a formula, which needs document version 4"
   (`document_needs_version`), "has an invalid formula (`{reason}` at
-  character {at})" and "has a formula without its LaTeX" (new code
-  `document_formula`), "may not have more than {max} formulas" (new code
+  character {at})" (new code `document_formula`), "has a formula without its
+  LaTeX" (new code `document_formula_missing`), "may not have more than {max} formulas" (new code
   `max_formulas`), "has a callout holding a formula on its own line"
   (`document_structure`); "version 1 to 4".
 

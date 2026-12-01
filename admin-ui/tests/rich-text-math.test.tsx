@@ -156,6 +156,30 @@ describe("the editor", () => {
     expect((within(dialog).getByRole("radio", { name: "On its own line" }) as HTMLInputElement).disabled).toBe(true);
   });
 
+  it("turns a formula on its own line into one inside the text in a callout, and keeps no mark on formulas", async () => {
+    let emitted = "";
+    render(
+      <Providers>
+        <RichEditorWidget id="body" label="Body" value="" onChange={(v) => (emitted = v)} invalid={false} nullable />
+      </Providers>,
+    );
+    const box = await screen.findByRole("textbox", { name: "Body" });
+    const editor = (box as unknown as { editor: Editor }).editor;
+    // As a drop or a paste would put it: in a list inside a callout.
+    editor.commands.setContent({ type: "doc", content: [{ type: "callout", attrs: { tone: "info" }, content: [
+      { type: "bulletList", content: [{ type: "listItem", content: [para(text("a")), block("x")] }] },
+    ] }] }, { emitUpdate: true });
+    // (The editor adds an empty paragraph after a callout that ends the document.)
+    await waitFor(() => expect(JSON.parse(emitted).content[0]).toEqual({ type: "callout", attrs: { tone: "info" }, content: [
+      { type: "bulletList", content: [{ type: "listItem", content: [para(text("a")), para(math("x"))] }] },
+    ] }));
+    // Bold over text and a formula: the text only.
+    editor.commands.setContent({ type: "doc", content: [para(text("a "), math("1"))] }, { emitUpdate: true });
+    editor.chain().selectAll().toggleBold().run();
+    await waitFor(() => expect(JSON.parse(emitted)).toEqual(doc(4, para({ type: "text", text: "a ", marks: [{ type: "bold" }] }, math("1")))));
+    expect(editor.getJSON().content?.[0]?.content?.[1]?.marks).toBeUndefined();
+  });
+
   it("keeps formulas of exported HTML when pasted, an invalid one as its text", async () => {
     let emitted = "";
     render(

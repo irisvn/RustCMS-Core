@@ -110,6 +110,7 @@ export const en = {
   "issue.document_link": "has a link that is not allowed",
   "issue.document_element": "has an element that is not allowed here",
   "issue.document_formula": "has an invalid formula (character {at})",
+  "issue.document_formula_missing": "has a formula without its LaTeX",
   "issue.document_image": "has an image that is not allowed",
   "issue.document_alt": "has an image description longer than {max} characters",
   "issue.document_caption": "has an image caption longer than {max} characters",

@@ -23,7 +23,7 @@ All notable changes are documented here. The format follows
   (numbers with `,`/`.` decimals, letters, `π`, operators and comparisons,
   `\frac`, mixed numbers, `^`/`_`, `\sqrt`, `\text`, groups), checked on every
   write (`rich_text::parse_formula`; new codes `document_formula`,
-  `max_formulas`), at most 1,000 per document, 1,000 characters and 8 levels
+  `document_formula_missing`, `max_formulas`), at most 1,000 per document, 1,000 characters and 8 levels
   each. `to_html` writes MathML (`<math display="inline|block"
   displaystyle="true">` with the LaTeX in a TeX annotation, no style) that
   browsers draw as it is; `outline` uses the formula's plain text. Panel: a

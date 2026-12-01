@@ -52,8 +52,20 @@ const SYMBOLS: Record<string, MathNode> = {
 
 const isDigit = (c: string | undefined) => c !== undefined && c >= "0" && c <= "9";
 const isLetter = (c: string | undefined) => c !== undefined && /^[A-Za-z]$/.test(c);
-// Rust's `char::is_whitespace` (Unicode White_Space); `\s` adds U+FEFF, which is not.
-const isSpace = (c: string | undefined) => c !== undefined && c !== "﻿" && /^\s$/u.test(c);
+// Rust's `char::is_whitespace` and `trim`: Unicode White_Space (`\s` and `String.trim` differ:
+// they add U+FEFF and leave out U+0085).
+const SPACES = new Set([0x9, 0xa, 0xb, 0xc, 0xd, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005,
+  0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000]);
+const isSpace = (c: string | undefined) => c !== undefined && SPACES.has(c.codePointAt(0)!);
+/** `text` without White_Space at its ends (Rust's `str::trim`). */
+function trimSpace(text: string): string {
+  const chars = Array.from(text);
+  let start = 0;
+  let end = chars.length;
+  while (start < end && isSpace(chars[start])) start++;
+  while (end > start && isSpace(chars[end - 1])) end--;
+  return chars.slice(start, end).join("");
+}
 // Rust's `char::is_control` (general category Cc).
 const isControl = (c: string) => /^\p{Cc}$/u.test(c);
 const fail = (code: FormulaErrorCode, at: number) => new FormulaError(code, at + 1);
@@ -199,7 +211,7 @@ class Parser {
       text += c;
       this.at++;
     }
-    if (text.trim() === "") throw fail("missing_argument", open);
+    if (trimSpace(text) === "") throw fail("missing_argument", open);
     return { kind: "text", text };
   }
 }
@@ -257,5 +269,5 @@ export function plainOf(node: MathNode): string {
       case "scripts": return wrapped(n.base) + (n.sub ? `_${wrapped(n.sub)}` : "") + (n.sup ? `^${wrapped(n.sup)}` : "");
     }
   };
-  return plain(node).trim();
+  return trimSpace(plain(node));
 }
