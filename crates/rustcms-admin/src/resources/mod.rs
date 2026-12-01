@@ -7,3 +7,4 @@ pub mod links;
 pub mod policy;
 pub mod query;
 pub mod resource;
+pub mod virtual_field;

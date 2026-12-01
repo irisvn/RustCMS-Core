@@ -68,6 +68,15 @@
 "Add an option" = "Thêm lựa chọn"
 "Close" = "Đóng"
 "Nothing written yet." = "Chưa có nội dung."
+# A category's highlights (a virtual field).
+"Highlights" = "Điểm nổi bật"
+"Up to 6, shown at the top of the category's page" = "Tối đa 6, hiện ở đầu trang của danh mục"
+"Highlights of" = "Điểm nổi bật của"
+"this category" = "danh mục này"
+"Untitled" = "Chưa có tiêu đề"
+"Title" = "Tiêu đề"
+"Add a highlight" = "Thêm điểm nổi bật"
+"No highlights" = "Chưa có điểm nổi bật"
 # The permission group of `demo.live`.
 "Demo" = "Demo"
 "Latest posts" = "Bài viết mới"

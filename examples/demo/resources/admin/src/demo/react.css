@@ -17,3 +17,8 @@
 /* The form widgets tab: fields stacked, repeater rows apart. */
 .demo-widgets { display: flex; flex-direction: column; gap: 1.25rem; }
 .demo-options { display: flex; flex-direction: column; gap: 0.75rem; }
+
+/* A category's highlights (a virtual field). */
+.demo-highlights { display: flex; flex-direction: column; gap: 0.75rem; }
+.demo-highlights-heading { font-weight: 600; }
+.demo-muted { color: var(--muted-foreground); }

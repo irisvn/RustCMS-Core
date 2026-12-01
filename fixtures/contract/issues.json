@@ -400,6 +400,9 @@
   "value_length": [
     "may not have values longer than {max} characters"
   ],
+  "virtual_field_stale": [
+    "no longer fits this record: edit it"
+  ],
   "wrong_password": [
     "The password is incorrect."
   ]

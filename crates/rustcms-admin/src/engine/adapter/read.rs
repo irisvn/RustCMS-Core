@@ -50,6 +50,7 @@ impl<R: Resource> ResourceAdapter<R> {
             // Every envelope (list, read, and the result of a write) carries data
             // only if the user may view the record; blind writes get key and abilities.
             out.push(Envelope {
+                unloaded: Vec::new(),
                 key: self.key_of(model),
                 title: title.filter(|_| viewable).and_then(|t| t.render(&record)),
                 abilities,

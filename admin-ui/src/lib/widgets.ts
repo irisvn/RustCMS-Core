@@ -205,6 +205,59 @@ export function richTextNode(name: string): RichNodeRenderer | undefined {
   return richNodes.get(name);
 }
 
+/** How an application's virtual field is edited and shown (`ui` 6, ADR 0046). */
+export interface FieldRenderer {
+  /** Draws the field in the record's forms (create, edit). */
+  edit: React.ComponentType<never>;
+  /** Shows it on view pages (without it, nothing is shown there) and in forms the user may not change (else `edit`, disabled). */
+  view?: React.ComponentType<never>;
+}
+
+const FIELD_NAME = /^[a-z0-9-]{1,32}\/[a-z0-9-]{1,32}$/;
+const fields = new Map<string, FieldRenderer>();
+const failedFields = new Set<string>();
+
+/**
+ * Registers the field `name` (`vendor/name`, a virtual field's widget), while
+ * extensions load only, once per name. A registry of its own: v1 widget names
+ * are separate. `meta.ui` is the SDK's level; it may not exceed what the
+ * script declares.
+ */
+export function registerField(
+  name: string,
+  renderer: FieldRenderer,
+  meta?: { ui?: unknown },
+  declared: number = declaredLevel(),
+): void {
+  if (frozen || (document.currentScript && expired.has(document.currentScript))) {
+    throw new Error(`rustcms: fields must be registered while extensions load (${name})`);
+  }
+  if (!FIELD_NAME.test(name)) throw new Error(`rustcms: invalid field name ${name} (vendor/name)`);
+  if (fields.has(name)) throw new Error(`rustcms: field ${name} is already registered`);
+  const { edit, view } = renderer ?? {};
+  if (!isComponent(edit) || (view !== undefined && !isComponent(view))) {
+    throw new Error(`rustcms: field ${name} needs an \`edit\` React component (and \`view\`, if given, one too)`);
+  }
+  const sdk = typeof meta?.ui === "number" ? meta.ui : 1;
+  if (sdk > declared) {
+    throw new Error(`rustcms: field ${name} was built with SDK ui ${sdk} but \`Requires\` declares ui ${declared}: update the provider`);
+  }
+  fields.set(name, Object.freeze({ edit, view }));
+}
+
+/** The field registered as `name`, unless missing or failed. */
+export function reactField(name: string | undefined): FieldRenderer | undefined {
+  return name && !failedFields.has(name) ? fields.get(name) : undefined;
+}
+
+/** A field that threw: shown as unavailable and never sent from now on. */
+export function markFieldFailed(name: string, error: unknown): void {
+  console.error(`rustcms: field ${name} failed`, error);
+  if (failedFields.has(name)) return;
+  failedFields.add(name);
+  for (const listener of listeners) listener();
+}
+
 /** The `ui` level a v2 view's script declared (which props it gets). */
 export function reactViewLevel(kind: ViewKind, name: string): number {
   return viewLevels.get(`${kind}:${name}`) ?? 1;
@@ -311,6 +364,8 @@ export async function loadExtensions(basePath: string, extensions: ExtensionsCon
     registerEntry: (name: string, component: React.ComponentType<never>, meta?: { ui?: unknown }) => registerReactView("entry", name, component, meta),
     // ui 4
     registerRichTextNode: (name: string, renderer: RichNodeRenderer, meta?: { ui?: unknown }) => registerRichTextNode(name, renderer, meta),
+    // ui 6
+    registerField: (name: string, renderer: FieldRenderer, meta?: { ui?: unknown }) => registerField(name, renderer, meta),
   });
   (window as unknown as { rustcms: unknown }).rustcms = {
     registerWidget,
@@ -372,6 +427,8 @@ export function resetWidgets(): void {
   for (const map of Object.values(reactViews)) map.clear();
   viewLevels.clear();
   richNodes.clear();
+  fields.clear();
+  failedFields.clear();
   failedViews.clear();
   translations.clear();
   frozen = false;

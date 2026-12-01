@@ -19,6 +19,7 @@ mod references;
 pub(crate) mod rows;
 pub(crate) mod schema;
 mod secrets;
+mod virtuals;
 mod write;
 
 pub use import::ImportField;
@@ -121,6 +122,8 @@ pub(crate) struct ResourceAdapter<R: Resource> {
     limits: Limits,
     /// The panel's rich text nodes (set at boot by the registry).
     rich_nodes: std::sync::OnceLock<Arc<crate::rich_text::AppNodes>>,
+    /// Virtual fields (ADR 0046), in declaration order.
+    virtuals: Vec<crate::virtual_field::Virtual<R>>,
     _resource: PhantomData<fn() -> R>,
 }
 
@@ -262,6 +265,8 @@ impl<R: Resource> ResourceAdapter<R> {
 
         // A form without components is generated from the fields, keeping its options (width).
         let declared = R::form();
+        // A generated form places each virtual field at its end (below).
+        let generated = declared.components.is_empty();
         let mut form = if declared.components.is_empty() {
             Form { width: declared.width, ..auto_form(&fields, &columns) }
         } else {
@@ -287,6 +292,15 @@ impl<R: Resource> ResourceAdapter<R> {
             );
         }
         let relations = R::relations();
+        // Virtual fields (ADR 0046): named inputs without a column.
+        let virtuals = R::virtual_fields();
+        let virtual_names = check_virtuals(slug, &virtuals, &seen, &relations);
+        if generated {
+            for v in &virtuals {
+                form.components.push(Component::Input(crate::ui::VirtualInput::make(v.name)));
+            }
+        }
+        let mut placed = HashSet::new();
         let mut link_inputs = HashSet::new();
         for input in form.inputs() {
             if input.kind == InputType::BelongsToMany {
@@ -322,6 +336,15 @@ impl<R: Resource> ResourceAdapter<R> {
             if input.repeater.as_deref().is_some_and(|s| s.relationship) {
                 continue;
             }
+            if input.kind == InputType::Virtual {
+                check_virtual_input(slug, input, &virtual_names, &mut placed);
+                continue;
+            }
+            assert!(
+                !virtual_names.contains(input.name.as_str()),
+                "resource `{slug}`: input `{}` names a virtual field: place it with `VirtualInput::make`",
+                input.name
+            );
             assert!(
                 seen.contains(input.name.as_str()),
                 "resource `{slug}`: form input `{}` is not a field",
@@ -555,7 +578,7 @@ impl<R: Resource> ResourceAdapter<R> {
 
         let mut infolist = R::infolist();
         let computed = R::computed();
-        infolist::check_infolist(slug, &infolist, &computed, &fields, &columns, &relations);
+        infolist::check_infolist(slug, &infolist, &computed, &fields, &columns, &relations, &virtual_names);
         // Schemas send the infolist's conditions as the server compares them.
         let kind_of = |name: &str| input::condition_kind(&columns, &secrets, name);
         crate::engine::conditions::canonicalize(&mut infolist.components, &kind_of);
@@ -590,6 +613,7 @@ impl<R: Resource> ResourceAdapter<R> {
             table_ui,
             limits: Limits::default(),
             rich_nodes: std::sync::OnceLock::new(),
+            virtuals,
             _resource: PhantomData,
         }
     }
@@ -797,6 +821,58 @@ fn check_layouts(owner: &str, components: &[Component], parent: Option<LayoutTyp
         }
         check_layouts(owner, children, Some(*kind));
     }
+}
+
+/// Checks the virtual fields' declarations (ADR 0046); returns their names.
+fn check_virtuals<R: Resource>(
+    slug: &str,
+    virtuals: &[crate::virtual_field::Virtual<R>],
+    fields: &HashSet<&str>,
+    relations: &[Relation],
+) -> HashSet<&'static str> {
+    let mut names = HashSet::new();
+    for v in virtuals {
+        let name = v.name;
+        let valid = name.len() <= 64
+            && name.bytes().next().is_some_and(|b| b.is_ascii_lowercase())
+            && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+        assert!(valid, "resource `{slug}`: virtual field `{name}` needs a name of `[a-z][a-z0-9_]*` (64 at most)");
+        assert!(names.insert(name), "resource `{slug}`: virtual field `{name}` declared twice");
+        assert!(!fields.contains(name), "resource `{slug}`: virtual field `{name}` shares its name with a field");
+        assert!(
+            !relations.iter().any(|r| r.name == name),
+            "resource `{slug}`: virtual field `{name}` shares its name with a relation"
+        );
+        let widget = v.handler.widget();
+        assert!(crate::ui::valid_widget(widget), "resource `{slug}`: virtual field `{name}`: invalid widget `{widget}`");
+        for dep in v.handler.depends_on() {
+            assert!(
+                fields.contains(dep),
+                "resource `{slug}`: virtual field `{name}` depends on `{dep}`, which is not a field"
+            );
+        }
+        let unique: HashSet<_> = v.rich_nodes.iter().collect();
+        assert!(unique.len() == v.rich_nodes.len(), "resource `{slug}`: virtual field `{name}` names a rich text node twice");
+    }
+    names
+}
+
+/// A `VirtualInput`: it names a declared virtual field, once, and takes
+/// nothing a column input takes (its rules come from the declaration).
+fn check_virtual_input(slug: &str, input: &Input, names: &HashSet<&'static str>, placed: &mut HashSet<String>) {
+    let name = input.name.as_str();
+    assert!(names.contains(name), "resource `{slug}`: VirtualInput `{name}` is not a virtual field");
+    assert!(placed.insert(name.to_owned()), "resource `{slug}`: VirtualInput `{name}` appears twice");
+    assert!(
+        input.options.is_empty()
+            && input.widget.is_none()
+            && input.props.is_none()
+            && input.repeater.is_none()
+            && input.reaction.is_none()
+            && input.options_fn.is_none(),
+        "resource `{slug}`: VirtualInput `{name}` takes no options, widget, rows, reaction or computed rules (its \
+         declaration holds them)"
+    );
 }
 
 fn auto_form<C>(fields: &[Field], columns: &HashMap<String, ColumnInfo<C>>) -> Form {

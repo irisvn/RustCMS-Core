@@ -7,6 +7,24 @@ All notable changes are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Virtual fields (ADR 0046, vocabulary 28, SDK `ui` 6): a field of a record's
+  form without a column, drawn by an extension (`registerField`, with the
+  form's current values and the server's errors by sub-path) and stored by the
+  application in its own tables inside the record's save. Declared with
+  `Resource::virtual_fields()` (`Virtual::of::<H>()`: label, readable,
+  creatable, updatable, required, audit_redact, rich_nodes, collection) and
+  placed with `VirtualInput::make(name)`; the handler (`VirtualField`) has
+  `load`, `initial`, `validate` (after the hooks, against the record as it
+  will be written; rich text and media through `Checker`), `save` (after the
+  record, its links and rows, before the media check and `after_save`, one
+  transaction) and `delete` (every deletion for good). A dependency changed
+  without the field re-checks the stored value (new code
+  `virtual_field_stale`). One record's reads and the response after a save
+  load it (`Envelope::unloaded` when it fails); audit logs a keyed digest
+  when it changes. `Ctx::lock_record` for other writers of its tables;
+  `CustomEntry` may name a virtual field. Boot refuses virtual fields in rows,
+  as a relationship repeater's rows, and read by other inputs' conditions,
+  rules or reactions. Demo: a category's highlights. Guide: virtual fields.
 - Extensions: SDK `ui` 5 (ADR 0032 amendment) gives v2 extensions the forms'
   widgets, controlled and on the same insides as the forms: `RichEditor`
   (`value: RichDocument | null`, `field: { resource, name }` borrows that
@@ -35,6 +53,10 @@ All notable changes are documented here. The format follows
   (formulas, formulas on a frontend), error codes.
 
 ### Changed
+- Admin vocabulary 28 (`InputType::Virtual`); `Envelope` gains `unloaded`;
+  `DynResource` gains `has_virtual_fields` and `lock_record` (implementations
+  outside the crate add them). `SDK_UI` is 6 (`rustcms make:sdk`,
+  `Requires { ui: 6 }`).
 - Extensions: `SDK_UI` is 5. Bundles built for `ui` 1 to 4 keep working; to
   use the new widgets, copy the SDK (`rustcms make:sdk`), set
   `Requires { ui: 5 }` and rebuild.

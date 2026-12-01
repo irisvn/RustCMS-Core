@@ -305,6 +305,16 @@ pub trait Resource: Send + Sync + 'static {
         Vec::new()
     }
 
+    /// Fields without a column, drawn by an extension and stored by the
+    /// application inside the record's save (ADR 0046). Place each in the
+    /// form with `VirtualInput::make(name)`.
+    fn virtual_fields() -> Vec<crate::virtual_field::Virtual<Self>>
+    where
+        Self: Sized,
+    {
+        Vec::new()
+    }
+
     /// Runs after insert or update, in the same transaction.
     async fn after_save(
         _ctx: &Ctx,

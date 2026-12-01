@@ -785,6 +785,6 @@ Besides the layout and encrypted-field rules above, the boot stops when:
 ## Related pages
 
 - [Resources](resources.md), [tables](tables.md), [relationships](relationships.md)
-- [Media and rich text](media.md), [custom fields](custom-fields.md)
+- [Media and rich text](media.md), [custom fields](custom-fields.md), [virtual fields](virtual-fields.md) (a field without a column, drawn in React, stored by the application)
 - [Encrypted columns](../digging-deeper/encryption.md)
 - [Authorization](authorization.md)

@@ -220,6 +220,16 @@ does not parse read-only. The server refuses invalid formulas
 and block formulas in callouts (`document_structure`). Clients built before
 version 4 read such documents read-only.
 
+Vocabulary 28 adds virtual fields (ADR 0046): an input of type `virtual`
+with `widget` (a `registerField` name), `valueType: "json"`, `richNodes` and
+`collection` (when the user may change it), the create form's `initial` in
+`default`. Its value is any JSON the application's handler accepts; clients
+send it only when they hold it (loaded with the record, or the create
+form's). Envelopes of one record carry it in `data`, or name it in
+`unloaded` when it could not be loaded. Errors come by path under it
+(`answers.0.text`); `virtual_field_stale` refuses an update that changes an
+input it depends on without sending it when the stored value no longer fits.
+
 Vocabulary 27 adds form reactions on relationship rows (ADR 0044 part D). A
 top-level relationship repeater may carry `reacts: true` (when the user may
 change its rows); clients post `form/react` when its rows are added, removed,

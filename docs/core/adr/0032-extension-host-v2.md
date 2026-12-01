@@ -161,3 +161,12 @@ They only edit: the extension saves through its own route, where the server
 checks what it receives. `UI_VERSION` and `SDK_UI` are 5; `rustcms make:sdk`
 lists registrations still declaring an older `ui`.
 
+## Amendment (ui 6): virtual fields
+
+`registerField(name, { edit, view? })` registers the component of a virtual
+field (ADR 0046): drawn in the record's forms with `FieldProps` (`value`,
+`onChange`, the form's current `values`, the server's `errors` by sub-path,
+`onBusy`, `mode`, `record`, `richNodes`, `collection`). A registry of its own
+(`vendor/name`; v1 widget names are separate); a field that is missing or
+throws is shown as unavailable and never sent. `UI_VERSION` and `SDK_UI` are 6.
+

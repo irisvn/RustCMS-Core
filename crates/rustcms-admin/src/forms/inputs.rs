@@ -49,6 +49,9 @@ pub enum InputType {
     /// Rows of inputs, in a JSON column or as child records (vocabulary 15,
     /// ADR 0040).
     Repeater,
+    /// A virtual field (no column), drawn by an extension's
+    /// `registerField` and stored by the application (vocabulary 28, ADR 0046).
+    Virtual,
 }
 
 /// An option of a select, checkbox list or select filter.
@@ -454,6 +457,18 @@ impl CustomInput {
         let mut input = Input::new(name, InputType::Custom);
         input.widget = Some(widget.to_owned());
         input
+    }
+}
+
+/// The place of a virtual field (`Resource::virtual_fields`, ADR 0046) in a
+/// form: its widget, label and rules come from its declaration.
+pub struct VirtualInput;
+
+impl VirtualInput {
+    /// The virtual field `name`.
+    #[allow(clippy::new_ret_no_self)]
+    pub fn make(name: impl Into<String>) -> Input {
+        Input::new(name, InputType::Virtual)
     }
 }
 

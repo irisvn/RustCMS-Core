@@ -45,6 +45,17 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
                 );
             }
         }
+        for v in &self.virtuals {
+            for name in &v.rich_nodes {
+                assert!(
+                    nodes.get(name).is_some(),
+                    "resource `{}`: virtual field `{}` accepts the rich text node `{name}`, which is not declared \
+                     (`AdminProvider::rich_text_node`)",
+                    R::SLUG,
+                    v.name
+                );
+            }
+        }
         // The rich editors of JSON rows (ADR 0044).
         for rows in self.repeaters.values() {
             rows.attach_nodes(&format!("resource `{}`", R::SLUG), nodes);
@@ -55,6 +66,7 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
     fn media_collections(&self) -> Vec<(String, String)> {
         let mut out: Vec<(String, String)> =
             self.fields.iter().filter_map(|f| Some((f.name.clone(), f.collection.clone()?))).collect();
+        out.extend(self.virtuals.iter().filter_map(|v| Some((v.name.to_owned(), v.collection.clone()?))));
         // Inputs of JSON rows name theirs (ADR 0044).
         for input in self.form.inputs() {
             if let Some(spec) = input.repeater.as_deref() {
@@ -166,6 +178,20 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
             let legacy = !crate::engine::conditions::declares_conditions(&repeater.spec.components);
             let _ = repeater.rules.set(crate::adapter::rows::RowRules { legacy, conditions, components });
         }
+    }
+
+    fn has_virtual_fields(&self) -> bool {
+        !self.virtuals.is_empty()
+    }
+
+    async fn lock_record(&self, txn: &sea_orm::DatabaseTransaction, key: &str) -> AppResult<bool> {
+        let key = key.to_owned();
+        if txn.get_database_backend() == sea_orm::DbBackend::Sqlite {
+            // SQLite write transactions hold the database lock: only whether it exists.
+            let values = self.decode_keys(std::slice::from_ref(&key))?;
+            return Ok(Entity::<R>::find().filter(self.pk.is_in(values)).one(txn).await?.is_some());
+        }
+        Ok(!self.lock_rows(txn, &[key], Trashed::With).await?.is_empty())
     }
 
     fn field_is_encrypted(&self, name: &str) -> bool {
@@ -644,7 +670,10 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
         if !self.policy.allows(ctx, ability::VIEW, Some(&self.record(&model))).await {
             return Err(AppError::Forbidden);
         }
-        Ok(self.envelopes(ctx, vec![model]).await?.remove(0))
+        let mut envelope = self.envelopes(ctx, vec![model.clone()]).await?.remove(0);
+        // One record: its virtual fields too (never in lists, ADR 0046).
+        self.load_virtuals(ctx, &model, &mut envelope, None).await;
+        Ok(envelope)
     }
 
     async fn create(&self, ctx: &Ctx, input: Data) -> AppResult<Envelope> {
@@ -694,6 +723,8 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
         let links = self.take_links(&wctx, Operation::Create, &mut input).await?;
         // Relationship repeaters (ADR 0040): admitted and checked, written after the record.
         let rows = self.take_rows(&wctx, Operation::Create, &mut input).await?;
+        // Virtual fields (ADR 0046): out of the field rules, checked after the hooks.
+        let virtual_values = self.take_virtuals(&wctx, Operation::Create, &mut input)?;
         let bound = ctx.bound.as_ref().map(|(_, field, parent)| (field.clone(), self.fk_value(field, parent)));
         if let Some((field, value)) = &bound {
             input.insert(field.clone(), value.clone());
@@ -721,6 +752,8 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
         {
             return Err(AppError::internal(format!("`{}`: a hook changed the relation key `{field}`", R::SLUG)));
         }
+        let (virtual_values, virtual_media) =
+            self.check_virtuals(&wctx, &txn, Operation::Create, virtual_values, &data, None).await?;
         // What is written, hooks included: references are read here; media
         // references (explicit shared locks) are checked last (ADR 0041).
         self.check_relations(&wctx, &txn, &data).await?;
@@ -746,12 +779,18 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
         let link_audits = self.write_links(&wctx, &txn, &model, links).await?;
         // The children, once the parent is written (locked after it); `after_save` sees them.
         let mut row_outcomes = self.write_row_changes(&wctx, &txn, &model, rows, &root).await?;
-        // Media last, the rows' with the record's: the media resource ranks after every other (ADR 0041, 0044).
-        let row_media = row_outcomes.iter_mut().flat_map(|(_, o)| std::mem::take(&mut o.media)).collect();
+        // Virtual fields last among the writes, under the record's lock (ADR 0046).
+        let saved: Vec<_> = virtual_values.iter().map(|(i, v)| (*i, Some(v.clone()))).collect();
+        self.save_virtuals(&wctx, &txn, &model, virtual_values).await?;
+        let virtual_after = self.virtual_audit(&wctx, &txn, &model, &saved).await?;
+        // Media last, the rows' and the virtual fields' with the record's: the media
+        // resource ranks after every other (ADR 0041, 0044, 0046).
+        let mut row_media: Vec<_> = row_outcomes.iter_mut().flat_map(|(_, o)| std::mem::take(&mut o.media)).collect();
+        row_media.extend(virtual_media);
         self.check_media(&wctx, &txn, &data, row_media).await?;
         R::after_save(&wctx, &txn, &model).await?;
         // As stored once the hooks ran.
-        self.audit_outcome(&wctx, &txn, "created", None, &model, false, true).await?;
+        self.audit_outcome_with(&wctx, &txn, "created", None, &model, false, true, virtual_after).await?;
         self.audit_links(&wctx, &txn, &model, link_audits).await?;
         self.audit_rows(&wctx, &txn, &model, row_outcomes).await?;
         if let Some(row) = &ctx.import_row {
@@ -791,6 +830,8 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
         let links = self.take_links(ctx, Operation::Update, &mut input).await?;
         // Relationship repeaters (ADR 0040): admitted and checked, written after the record.
         let rows = self.take_rows(ctx, Operation::Update, &mut input).await?;
+        // Virtual fields (ADR 0046): out of the field rules, checked after the hooks.
+        let virtual_values = self.take_virtuals(ctx, Operation::Update, &mut input)?;
         let input = self.accept_input(ctx, Operation::Update, input)?;
         // Computed options: run before the transaction, checked under the lock.
         let options = match &sent {
@@ -811,7 +852,7 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
         let (model, parents) = self
             .find_authorized_locked_moving(&wctx, &txn, key, ability::UPDATE, Trashed::Without, Some(&input))
             .await?;
-        let before = self.audit_snapshot(&model);
+        let mut before = self.audit_snapshot(&model);
         // Conditions (ADR 0037) on the locked record merged with the input.
         let mut input = input;
         let record = self.record(&model);
@@ -824,6 +865,9 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
         let root = self.row_root(&wctx, Operation::Update, Some((&record, viewable)), &input);
         let data = R::mutate_before_update(&wctx, &txn, &model, input).await?;
         self.check_parent_written(&wctx, &data, &parents)?;
+        let (virtual_values, virtual_media) = self
+            .check_virtuals(&wctx, &txn, Operation::Update, virtual_values, &data, Some((&model, &record)))
+            .await?;
         self.check_relations(&wctx, &txn, &data).await?;
         // Link targets, before the row's foreign keys lock what they reference.
         let links = self.lock_links(&wctx, &txn, links, &data).await?;
@@ -839,12 +883,21 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
         let link_audits = self.write_links(&wctx, &txn, &model, links).await?;
         // The children, once the parent is written (locked after it); `after_save` sees them.
         let mut row_outcomes = self.write_row_changes(&wctx, &txn, &model, rows, &root).await?;
-        // Media last, the rows' with the record's: the media resource ranks after every other (ADR 0041, 0044).
-        let row_media = row_outcomes.iter_mut().flat_map(|(_, o)| std::mem::take(&mut o.media)).collect();
+        // Virtual fields last among the writes, under the record's lock (ADR 0046);
+        // logged when what they hold changes (as stored before and after).
+        let unknown: Vec<_> = virtual_values.iter().map(|(i, _)| (*i, None)).collect();
+        before.extend(self.virtual_audit(&wctx, &txn, &model, &unknown).await?);
+        let saved: Vec<_> = virtual_values.iter().map(|(i, v)| (*i, Some(v.clone()))).collect();
+        self.save_virtuals(&wctx, &txn, &model, virtual_values).await?;
+        let virtual_after = self.virtual_audit(&wctx, &txn, &model, &saved).await?;
+        // Media last, the rows' and the virtual fields' with the record's: the media
+        // resource ranks after every other (ADR 0041, 0044, 0046).
+        let mut row_media: Vec<_> = row_outcomes.iter_mut().flat_map(|(_, o)| std::mem::take(&mut o.media)).collect();
+        row_media.extend(virtual_media);
         self.check_media(&wctx, &txn, &data, row_media).await?;
         R::after_save(&wctx, &txn, &model).await?;
         // Nothing changed: nothing to record.
-        self.audit_outcome(&wctx, &txn, "updated", Some(&before), &model, false, false).await?;
+        self.audit_outcome_with(&wctx, &txn, "updated", Some(&before), &model, false, false, virtual_after).await?;
         self.audit_links(&wctx, &txn, &model, link_audits).await?;
         self.audit_rows(&wctx, &txn, &model, row_outcomes).await?;
         if let Some(row) = &ctx.import_row {
@@ -904,6 +957,8 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
         self.admit(ctx, ability::FORCE_DELETE).await?;
         let (txn, wctx) = self.begin(ctx).await?;
         let model = self.find_authorized_locked(&wctx, &txn, key, ability::FORCE_DELETE, Trashed::Only).await?;
+        // What the virtual fields stored goes first, before the record (ADR 0046).
+        self.delete_virtuals(&wctx, &txn, &model).await?;
         Entity::<R>::delete_many()
             .filter(self.pk.eq(model.get(self.pk)))
             .exec(txn.as_ref())

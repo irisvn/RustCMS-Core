@@ -2,7 +2,7 @@
 
 export type JsonValue = number | string | boolean | Array<JsonValue> | { [key in string]: JsonValue } | null;
 
-export type InputType = "text_input" | "textarea" | "number_input" | "select" | "toggle" | "checkbox" | "checkbox_list" | "date_picker" | "date_time_picker" | "hidden" | "key_value" | "file_upload" | "rich_editor" | "custom" | "secret" | "secret_map" | "belongs_to_many" | "repeater";
+export type InputType = "text_input" | "textarea" | "number_input" | "select" | "toggle" | "checkbox" | "checkbox_list" | "date_picker" | "date_time_picker" | "hidden" | "key_value" | "file_upload" | "rich_editor" | "custom" | "secret" | "secret_map" | "belongs_to_many" | "repeater" | "virtual";
 
 export type LayoutType = "section" | "grid" | "tabs" | "tab" | "split" | "pane";
 
@@ -1280,7 +1280,13 @@ labels?: { [key in string]: string },
  * shows the record has, among those the user may list (vocabulary 15).
  * Absent for a relation the user may not list or too many to check.
  */
-counts?: { [key in string]: number }, };
+counts?: { [key in string]: number }, 
+/**
+ * Virtual fields (ADR 0046) the user may read whose value could not be
+ * loaded (an error, or the time a response after a write has): absent
+ * from `data`; a client never sends a field it did not load.
+ */
+unloaded?: Array<string>, };
 
 export type PageMeta = { 
 /**

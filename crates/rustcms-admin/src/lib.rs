@@ -28,13 +28,14 @@ pub use features::{audit, custom, dashboard, exports, imports, media, queue, ric
 pub(crate) use panel::provider;
 pub use panel::spa;
 pub use panel::spa::Requires;
-pub use resources::{action, field, links, policy, resource};
+pub use resources::{action, field, links, policy, resource, virtual_field};
 pub use settings::{SettingField, SettingKind, SettingsMeta, SettingsPage};
 
 pub use action::{Action, ActionField, ActionOutcome, BoxFuture};
 pub use adapter::ImportField;
 pub use context::Ctx;
 pub use field::{Field, Operation};
+pub use virtual_field::{Checker, Virtual, VirtualField};
 pub use http::{AdminCtx, AdminPanel, LinkPage};
 pub use links::{LinkOp, LinkOption, LinkOutcome, LinkRequest, RelationChange};
 pub use policy::{PermissionPolicy, Policy};
@@ -47,7 +48,7 @@ pub use resource::{
 pub use schema::{ResourceInfo, ResourceSchema, SchemaOperation};
 pub use ui::{
     BadgeColumn, BelongsToManySelect, BooleanColumn, BooleanEntry, Breakpoint, Checkbox, CheckboxList, Computed,
-    ComputedEntry, Condition, CustomEntry, CustomInput, DateColumn, DatePicker, DateRangeFilter, DateTimePicker,
+    ComputedEntry, Condition, CustomEntry, CustomInput, VirtualInput, DateColumn, DatePicker, DateRangeFilter, DateTimePicker,
     FileUpload, Form, FormPatch, FormState, FormWidth, Grid, Hidden, Infolist, KeyValue, KeyValueEntry, MediaEntry,
     NumberInput, RelationEntry, RepeatableEntry, Repeater, RichEditor, RichTextEntry, RowId, Scope, SecretInput,
     SecretMapInput, Section, SelectFilter, SelectInput, SelectOption, Split, StateRow, Tab, Table, Tabs, TernaryFilter,

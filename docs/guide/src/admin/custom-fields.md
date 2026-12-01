@@ -4,7 +4,8 @@ When none of the built-in inputs fits (a color swatch, a map, a code
 editor), an application can ship its own form input: a **widget** written in
 plain JavaScript, loaded by the panel from an **extension script** embedded in
 the application binary. The server still validates the value by the field's
-kind and rules; the widget only edits it.
+kind and rules; the widget only edits it. For data without a column (stored
+by the application in its own tables), see [virtual fields](virtual-fields.md).
 
 ![The category form with the color swatch widget](/img/admin/custom-widget.webp)
 *A RustCMS demo application: the `demo/color` widget on the category form.*

@@ -205,6 +205,45 @@ export declare function registerRichTextNode<A = Record<string, unknown>>(
   renderer: { view?: React.ComponentType<RichNodeViewProps<A>>; edit?: React.ComponentType<RichNodeEditProps<A>> },
 ): void;
 
+/**
+ * `ui` 6: the props of a virtual field's component (ADR 0046). It edits
+ * `value` (as `load` gave it, `initial` on create) and reports changes; the
+ * server's `validate` checks them when the record is saved.
+ */
+export interface FieldProps<V = unknown, F = Record<string, unknown>> {
+  /** The control's id (the label points at it). */
+  id: string;
+  label: string;
+  value: Readonly<V> | null;
+  /** Reports a new value: sent with the record's form. */
+  onChange(value: V | null): void;
+  /** The form's other values as they are being edited (wire format): draw differently as they change. */
+  values: Readonly<F>;
+  /** The server's errors under the field: `""` for the field itself, else by sub-path (`"0.text"`). */
+  errors: Readonly<Record<string, string>>;
+  disabled: boolean;
+  invalid: boolean;
+  describedBy?: string;
+  /** Background work (an upload): the form does not save meanwhile. */
+  onBusy(busy: boolean): void;
+  mode: "create" | "edit";
+  /** The record's key (edit). */
+  record?: string;
+  /** Application elements its rich text may hold (`.rich_nodes`), as the server declared them. */
+  richNodes: ReadonlyArray<unknown>;
+  /** Media collection of its files (`.collection`), for users who may change it. */
+  collection?: string;
+  locale: string;
+  t(text: string): string;
+}
+
+/** `ui` 6: the field drawing a virtual field (`VirtualField::WIDGET`). */
+export declare function registerField<V = unknown, F = Record<string, unknown>>(
+  name: `${string}/${string}`,
+  /** `view`: on view pages (without it, nothing there) and in forms the user may not change (else `edit`, disabled). */
+  renderer: { edit: React.ComponentType<FieldProps<V, F>>; view?: React.ComponentType<FieldProps<V, F>> },
+): void;
+
 export declare function queryPairs(query?: Query): Array<[string, string]>;
 export declare function adminKey(props: WithApi, path: string, query?: Query): unknown[];
 
@@ -229,8 +268,8 @@ export declare function useSocket(
   options?: { reconnect?: boolean },
 ): { send(data: string | ArrayBuffer | ArrayBufferView): boolean };
 
-/** The panel level this SDK is built for: declare `Requires { ui: 5, … }`. */
-export declare const SDK_UI: 5;
+/** The panel level this SDK is built for: declare `Requires { ui: 6, … }`. */
+export declare const SDK_UI: 6;
 
 /** Field errors of a refused write (422): `{ field: [messages] }`, `{}` otherwise. */
 export declare function fieldErrors(error: unknown): Record<string, string[]>;
