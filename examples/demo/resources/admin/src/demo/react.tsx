@@ -1,11 +1,13 @@
 // The React demo page (`ReactPage`, `/admin/p/react-demo`): host API v2, on
 // the panel's React, React Query and UI kit, the swatch entry of a
-// category's view page (level 3), and the `app.kbd` element of a post's
-// content (level 4). Built by `npm run build`.
+// category's view page (level 3), the `app.kbd` element of a post's content
+// (level 4), and the forms' widgets (level 5). Built by `npm run build`.
+// The level-5 SDK types; the panel provides the widgets at run time.
 import { useEffect, useState } from "react";
 import {
   type EntryProps,
   type PageProps,
+  type RichDocument,
   type RichNodeEditProps,
   type RichNodeViewProps,
   fieldErrors,
@@ -27,7 +29,12 @@ import {
   DropdownMenu,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  FormField,
   Input,
+  MediaField,
+  RepeaterRow,
+  RichEditor,
+  RichTextView,
   Tabs,
   TabsContent,
   TabsList,
@@ -94,7 +101,7 @@ function Tags(props: PageProps<Data>) {
 // #endregion tags
 
 function ReactDemo(props: PageProps<Data>) {
-  const tab = props.path === "tags" ? "tags" : "overview";
+  const tab = props.path === "tags" || props.path === "widgets" ? props.path : "overview";
   // #region title
   // The sub-path names itself in the panel's heading and breadcrumb.
   useEffect(() => {
@@ -102,10 +109,11 @@ function ReactDemo(props: PageProps<Data>) {
   }, [props.path, props.title, props.t]);
   // #endregion title
   return (
-    <Tabs value={tab} onValueChange={(v) => props.navigate(v === "tags" ? "/p/react-demo/tags" : "/p/react-demo")}>
+    <Tabs value={tab} onValueChange={(v) => props.navigate(v === "overview" ? "/p/react-demo" : `/p/react-demo/${v}`)}>
       <TabsList aria-label={props.t("Sections")}>
         <TabsTrigger value="overview">{props.t("Overview")}</TabsTrigger>
         <TabsTrigger value="tags">{props.t("Tags")}</TabsTrigger>
+        <TabsTrigger value="widgets">{props.t("Form widgets")}</TabsTrigger>
       </TabsList>
       <TabsContent value="overview">
         <Overview {...props} />
@@ -113,9 +121,73 @@ function ReactDemo(props: PageProps<Data>) {
       <TabsContent value="tags">
         <Tags {...props} />
       </TabsContent>
+      <TabsContent value="widgets">
+        <Widgets {...props} />
+      </TabsContent>
     </Tabs>
   );
 }
+
+// #region widgets
+/**
+ * The forms' widgets (ui 5) in an extension's own editor: the posts'
+ * content editor (its elements, formulas and image library), a media field,
+ * field frames and repeater rows. Nothing here is saved: an extension saves
+ * through its own route, where the server checks what it receives.
+ */
+function Widgets(props: PageProps<Data>) {
+  const [doc, setDoc] = useState<RichDocument | null>(null);
+  const [image, setImage] = useState<string | string[] | null>(null);
+  const [options, setOptions] = useState(["", ""]);
+  const [preview, setPreview] = useState(false);
+  const move = (from: number, to: number) => {
+    const next = [...options];
+    next.splice(to, 0, next.splice(from, 1)[0]!);
+    setOptions(next);
+  };
+  return (
+    <Card>
+      <CardContent className="demo-widgets">
+        <FormField id="demo-body" label={props.t("Content")} help={props.t("The editor of a post's content: its elements and formulas.")}>
+          {(aria) => (
+            <RichEditor id="demo-body" label={props.t("Content")} value={doc} onChange={setDoc} toolbar="compact"
+              field={{ resource: "posts", name: "content" }} describedBy={aria["aria-describedby"]} />
+          )}
+        </FormField>
+        <FormField id="demo-image" label={props.t("Image")} required error={image ? undefined : props.t("Choose an image.")}>
+          {(aria) => (
+            <MediaField id="demo-image" label={props.t("Image")} value={image} onChange={setImage}
+              rules={{ accept: ["image/*"], collection: "post-content" }} invalid={!!aria["aria-invalid"]} describedBy={aria["aria-describedby"]} />
+          )}
+        </FormField>
+        <ol className="demo-options">
+          {options.map((option, index) => (
+            <li key={index}>
+              <RepeaterRow title={`${props.t("Option")} ${index + 1}`}
+                onMoveUp={index > 0 ? () => move(index, index - 1) : null}
+                onMoveDown={index < options.length - 1 ? () => move(index, index + 1) : null}
+                onRemove={options.length > 1 ? () => setOptions(options.filter((_, i) => i !== index)) : undefined}>
+                <FormField id={`demo-option-${index}`} label={props.t("Text")}>
+                  <Input id={`demo-option-${index}`} value={option}
+                    onChange={(e) => setOptions(options.map((o, i) => (i === index ? e.target.value : o)))} />
+                </FormField>
+              </RepeaterRow>
+            </li>
+          ))}
+        </ol>
+        <div>
+          <Button variant="outline" onClick={() => setOptions([...options, ""])}>{props.t("Add an option")}</Button>{" "}
+          <Button onClick={() => setPreview(true)}>{props.t("Preview")}</Button>
+        </div>
+        <Dialog open={preview} onClose={() => setPreview(false)} title={props.t("Preview")} size="lg"
+          footer={<Button onClick={() => setPreview(false)}>{props.t("Close")}</Button>}>
+          {doc ? <RichTextView doc={doc} field={{ resource: "posts", name: "content" }} /> : <p>{props.t("Nothing written yet.")}</p>}
+        </Dialog>
+      </CardContent>
+    </Card>
+  );
+}
+// #endregion widgets
 
 function Overview(props: PageProps<Data>) {
   const scheme = useColorScheme();

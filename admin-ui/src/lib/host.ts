@@ -20,14 +20,19 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Page, PageHeader } from "@/components/layout";
 import { ErrorState, Loading } from "@/components/states";
 import { cn } from "@/lib/utils";
+import { FieldError, FormField, IconButton, RepeaterRow } from "@/components/form-parts";
+import { useImageViewer } from "@/components/lightbox";
 import { Infolist } from "@/renderers/infolist";
+import { MediaField, RichEditor, RichTextView, useMediaUpload } from "@/renderers/extension-widgets";
+import { MediaThumb } from "@/renderers/media";
+import { MediaPicker, usePickerAccess } from "@/renderers/media-picker";
 
 /**
  * The host's additive level (ADR 0032): the `ui` module's exports and the
  * props of v2 views. A bundle needs a level at most this one; removing
  * anything takes host API 3.
  */
-export const UI_VERSION = 4;
+export const UI_VERSION = 5;
 
 /** The panel's versions, for `requires`. */
 export const HOST_VERSIONS = Object.freeze({
@@ -115,6 +120,19 @@ export const MODULES = freeze({
     CodeBlock,
     // ui 3
     Infolist,
+    // ui 5: the forms' widgets (ADR 0032)
+    RichEditor,
+    RichTextView,
+    MediaField,
+    MediaPicker,
+    MediaThumb,
+    useImageViewer,
+    useMediaAccess: usePickerAccess,
+    useMediaUpload,
+    FormField,
+    FieldError,
+    RepeaterRow,
+    IconButton,
   }),
   host: freeze({ ApiError, versions: HOST_VERSIONS }),
 });

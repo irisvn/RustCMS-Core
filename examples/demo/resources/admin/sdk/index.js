@@ -11,7 +11,7 @@ function host() {
 }
 
 /** The panel level this SDK is built for (`Requires.ui` must be at least this). */
-export const SDK_UI = 4;
+export const SDK_UI = 5;
 
 function registering(kind) {
   return (name, component) => {

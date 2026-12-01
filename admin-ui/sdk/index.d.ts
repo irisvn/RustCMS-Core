@@ -155,6 +155,28 @@ export declare function registerCell<V, R, P>(name: string, component: React.Com
 export declare function registerEntry<V, R, P>(name: string, component: React.ComponentType<EntryProps<V, R, P>>): void;
 
 /** `ui` 4: what a rich text node's `view` gets (a copy: changing it changes nothing). */
+/** A rich text document (stored JSON; see the guide's rich text page). */
+export interface RichDocument {
+  type: "doc";
+  version: 1 | 2 | 3 | 4;
+  content: Array<{ type: string; attrs?: Record<string, unknown>; content?: unknown[]; text?: string; marks?: unknown[] }>;
+}
+
+/** A file of the media library, as the panel's API returns it. */
+export interface MediaItem {
+  id: string;
+  name: string;
+  mime: string;
+  /** Bytes. */
+  size: number;
+  width?: number;
+  height?: number;
+  /** Shown in the browser rather than downloaded. */
+  inline: boolean;
+  alt?: string;
+  collection?: string;
+}
+
 export interface RichNodeViewProps<A = Record<string, unknown>> {
   /** The node's name (`app.…`). */
   name: string;
@@ -207,8 +229,8 @@ export declare function useSocket(
   options?: { reconnect?: boolean },
 ): { send(data: string | ArrayBuffer | ArrayBufferView): boolean };
 
-/** The panel level this SDK is built for: declare `Requires { ui: 4, … }`. */
-export declare const SDK_UI: 4;
+/** The panel level this SDK is built for: declare `Requires { ui: 5, … }`. */
+export declare const SDK_UI: 5;
 
 /** Field errors of a refused write (422): `{ field: [messages] }`, `{}` otherwise. */
 export declare function fieldErrors(error: unknown): Record<string, string[]>;

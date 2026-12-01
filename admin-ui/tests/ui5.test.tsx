@@ -1,0 +1,171 @@
+// The host's level 5 (ADR 0032): the forms' widgets for v2 extensions,
+// controlled, on the same insides as the forms.
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { configure, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { Editor } from "@tiptap/core";
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
+import { useState } from "react";
+import { SessionContext } from "@/api/context";
+import type { RichNodeSchema } from "@/api/types";
+import { createSession } from "@/app/session";
+import { FormField, RepeaterRow } from "@/components/form-parts";
+import { Dialog } from "@/components/ui/dialog";
+import { MODULES, UI_VERSION } from "@/lib/host";
+import type { RichDocument } from "@/lib/rich-text";
+import { MediaField, RichEditor, RichTextView, useMediaUpload } from "@/renderers/extension-widgets";
+
+configure({ asyncUtilTimeout: 8000 });
+vi.setConfig({ testTimeout: 40_000 });
+
+const API = "http://localhost/admin/api";
+const ID = "0199d3a4-1b2c-7d3e-8f40-123456789abc";
+const KBD: RichNodeSchema = { name: "app.kbd", label: "Shortcut", inline: true, attrs: [{ name: "keys", label: "keys", kind: "text", required: true, max: 10 }] };
+
+let uploads = 0;
+let busyFirst = false;
+const server = setupServer(
+  http.get("*/admin/api/auth/csrf", () => HttpResponse.json({ csrfToken: "t", userId: "1" })),
+  http.get("*/admin/api/panel", () => HttpResponse.json({
+    brand: "x", user: { id: "1", name: "a", email: "a@b.c" }, navigation: [], system: {}, settings: [], pages: [],
+    permissions: ["media.view_any", "media.view"], uploads: { maxBytes: 1_000_000, maxConcurrent: 2 },
+  })),
+  http.get("*/admin/api/resources/posts/schema", () => HttpResponse.json({
+    schemaVersion: 1, vocabularyVersion: 1, resource: { slug: "posts" }, operation: "create", abilities: {},
+    form: { columns: 1, components: [{ type: "section", components: [
+      { type: "rich_editor", name: "content", label: "Content", rules: [], richNodes: [KBD], collection: "post-content" },
+    ] }] },
+    table: { columns: [] },
+  })),
+  http.post("*/admin/api/media", async () => {
+    uploads++;
+    if (busyFirst && uploads === 1) return HttpResponse.json({ message: "busy", code: "too_many_requests" }, { status: 429, headers: { "Retry-After": "1" } });
+    return HttpResponse.json({ data: { id: ID, name: "a.png", mime: "image/png", size: 3, inline: true } }, { status: 201 });
+  }),
+);
+beforeAll(() => server.listen({ onUnhandledRequest: "bypass" }));
+afterAll(() => server.close());
+beforeEach(() => {
+  uploads = 0;
+  busyFirst = false;
+});
+
+function Providers({ children }: { children: React.ReactNode }) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const session = createSession({ basePath: "/admin", apiPath: API }, client, () => {});
+  return (
+    <SessionContext.Provider value={session}>
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    </SessionContext.Provider>
+  );
+}
+
+describe("the host's level 5", () => {
+  it("exports the forms' widgets", () => {
+    expect(UI_VERSION).toBe(5);
+    for (const name of ["RichEditor", "RichTextView", "MediaField", "MediaPicker", "MediaThumb", "useImageViewer", "useMediaAccess",
+      "useMediaUpload", "FormField", "FieldError", "RepeaterRow", "IconButton"]) {
+      expect(MODULES.ui, name).toHaveProperty(name);
+    }
+  });
+});
+
+describe("RichEditor", () => {
+  it("edits a document, null when there is none, with the elements of the field it names", async () => {
+    const changes: (RichDocument | null)[] = [];
+    function Host() {
+      const [doc, setDoc] = useState<RichDocument | null>(null);
+      return <RichEditor id="answer" label="Answer" value={doc} field={{ resource: "posts", name: "content" }}
+        onChange={(next) => { changes.push(next); setDoc(next); }} />;
+    }
+    render(<Providers><Host /></Providers>);
+    const box = await screen.findByRole("textbox", { name: "Answer" });
+    // The field's elements, and the core's formulas.
+    expect(screen.getByRole("button", { name: "Insert an element" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Formula" })).toBeTruthy();
+    await userEvent.click(box);
+    await userEvent.keyboard("Hi");
+    await waitFor(() => expect(changes.at(-1)).toEqual({ type: "doc", version: 1, content: [{ type: "paragraph", content: [{ type: "text", text: "Hi" }] }] }));
+    (box as unknown as { editor: Editor }).editor.commands.clearContent(true);
+    await waitFor(() => expect(changes.at(-1)).toBeNull());
+  });
+
+  it("takes no application element without a field, and draws documents read-only", async () => {
+    render(<Providers><RichEditor id="a" label="Plain" value={null} onChange={() => {}} /></Providers>);
+    await screen.findByRole("textbox", { name: "Plain" });
+    expect(screen.queryByRole("button", { name: "Insert an element" })).toBeNull();
+    const { container } = render(
+      <Providers>
+        <RichTextView doc={{ type: "doc", version: 4, content: [{ type: "paragraph", content: [{ type: "math", attrs: { latex: "\\frac{1}{2}" } }] }] }} />
+      </Providers>,
+    );
+    expect(container.querySelector("math mfrac")).not.toBeNull();
+  });
+});
+
+describe("MediaField", () => {
+  it("uploads and removes, with an id or null", async () => {
+    const changes: unknown[] = [];
+    function Host() {
+      const [value, setValue] = useState<string | string[] | null>(null);
+      return <MediaField id="image" label="Image" value={value} rules={{ accept: ["image/*"] }}
+        onChange={(next) => { changes.push(next); setValue(next); }} />;
+    }
+    const { container } = render(<Providers><Host /></Providers>);
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(input, new File(["png"], "a.png", { type: "image/png" }));
+    await waitFor(() => expect(changes.at(-1)).toBe(ID));
+    await userEvent.click(await screen.findByRole("button", { name: /Remove/ }));
+    expect(changes.at(-1)).toBeNull();
+  });
+
+  it("uploads from an extension's own code, sent again after a 429", async () => {
+    busyFirst = true;
+    let upload: ReturnType<typeof useMediaUpload> | null = null;
+    function Host() {
+      upload = useMediaUpload();
+      return null;
+    }
+    render(<Providers><Host /></Providers>);
+    await waitFor(() => expect(upload).not.toBeNull());
+    const item = await upload!(new File(["png"], "a.png", { type: "image/png" }), { collection: "post-content" });
+    expect(item.id).toBe(ID);
+    expect(uploads).toBe(2);
+  });
+});
+
+describe("form parts", () => {
+  it("frame a control with its label, help and error", () => {
+    render(
+      <FormField id="mode" label="Match" help="How answers match" error="is required" required>
+        {(aria) => <select id="mode" {...aria} />}
+      </FormField>,
+    );
+    const control = screen.getByRole("combobox", { name: /Match/ });
+    expect(control.getAttribute("aria-invalid")).toBe("true");
+    expect(control.getAttribute("aria-describedby")).toBe("mode-help mode-error");
+    expect(screen.getByRole("alert").textContent).toBe("is required");
+  });
+
+  it("draw a repeater row's moves and removal, a missing move disabled", async () => {
+    const removed = vi.fn();
+    render(<RepeaterRow title="Option 1" onMoveUp={null} onMoveDown={() => {}} onRemove={removed}>body</RepeaterRow>);
+    expect((screen.getByRole("button", { name: "Move up" }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(removed).toHaveBeenCalled();
+    render(<RepeaterRow title="Alone" />);
+    expect(screen.getAllByRole("button", { name: "Move up" })).toHaveLength(1);
+  });
+
+  it("give dialogs a footer that stays and a size, the default unchanged", () => {
+    render(<Dialog open onClose={() => {}} title="Plain">x</Dialog>);
+    const plain = screen.getByRole("dialog", { name: "Plain" });
+    expect(plain.className).toContain("max-w-md");
+    expect(plain.querySelector(".border-t")).toBeNull();
+    render(<Dialog open onClose={() => {}} title="Wide" size="lg" footer={<button type="button">Done</button>}>x</Dialog>);
+    const wide = screen.getByRole("dialog", { name: "Wide" });
+    expect(wide.className).toContain("max-w-2xl");
+    expect(within(wide).getByRole("button", { name: "Done" }).parentElement?.className).toContain("border-t");
+  });
+});
