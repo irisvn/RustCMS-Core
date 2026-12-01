@@ -16,10 +16,11 @@ import {
   holds,
   rootNames,
 } from "@/schema/conditions";
+import { FormField } from "@/components/form-parts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Switch } from "@/components/ui/checkbox";
-import { Input, Label, NativeSelect, Textarea } from "@/components/ui/input";
+import { Input, NativeSelect, Textarea } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { UNREADABLE_NUMBER, type WireKind } from "@/lib/wire";
 import {
@@ -358,18 +359,12 @@ function Field({ input, ctx }: { input: InputSchema; ctx: FormContext }) {
   if (input.type === "hidden") return null;
   const id = `field-${input.name}`;
   const error = ctx.errors[input.name]?.message;
-  const describedBy = [input.help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
   const disabled = input.disabled || ctx.readOnly;
   const required = input.rules.some((r) => r.rule === "required");
   return (
-    <div className={cn("flex min-w-0 flex-col gap-2", span(input.columnSpan))}>
-      {(input.type !== "checkbox" || isTriState(input)) && (
-        <Label htmlFor={id}>
-          {input.label}
-          {required && !disabled && <span className="text-destructive"> *</span>}
-        </Label>
-      )}
-      <Controller
+    <FormField id={id} label={input.label} help={input.help} error={error ? String(error) : undefined} required={required && !disabled}
+      showLabel={input.type !== "checkbox" || isTriState(input)} className={span(input.columnSpan)}>
+      {(aria) => <Controller
         name={input.name}
         control={ctx.control}
         render={({ field }) => (
@@ -385,17 +380,11 @@ function Field({ input, ctx }: { input: InputSchema; ctx: FormContext }) {
             onBlur={field.onBlur}
             disabled={disabled}
             invalid={!!error}
-            describedBy={describedBy}
+            describedBy={aria["aria-describedby"]}
           />
         )}
-      />
-      {input.help && <p id={`${id}-help`} className="text-xs leading-5 text-muted-foreground">{input.help}</p>}
-      {error && (
-        <p id={`${id}-error`} role="alert" className="text-xs leading-5 text-destructive">
-          {String(error)}
-        </p>
-      )}
-    </div>
+      />}
+    </FormField>
   );
 }
 

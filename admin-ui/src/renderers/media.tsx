@@ -138,10 +138,49 @@ export function FileUploadWidget({ id, input, value, onChange, disabled, invalid
   describedBy?: string;
   onBusy?: (busy: boolean) => void;
 }) {
+  const media = input.media ?? { multiple: false, maxItems: 1, accept: [] };
+  return (
+    <MediaInput id={id} label={input.label} value={value} onChange={onChange} disabled={disabled} invalid={invalid}
+      describedBy={describedBy} onBusy={onBusy}
+      rules={{ multiple: media.multiple, max: media.maxItems, accept: media.accept, maxSize: media.maxSize, preview: media.preview, collection: input.collection }} />
+  );
+}
+
+/** What a media input accepts (a file input's `media` and `collection`). */
+export interface MediaRules {
+  /** Several files (a list of ids), else one. */
+  multiple: boolean;
+  /** Most files. */
+  max: number;
+  /** Accepted types (`image/*`); empty: any the library takes. */
+  accept: string[];
+  /** Largest file, in bytes. */
+  maxSize?: number;
+  /** Whether images open the viewer (default: yes). */
+  preview?: boolean;
+  /** The media collection uploads go to and the library opens on. */
+  collection?: string;
+}
+
+/**
+ * The media input of the forms: thumbnails, upload, choose from the library,
+ * remove and reorder. `value` is an id, or a list of ids with `rules.multiple`
+ * (`""` for none).
+ */
+export function MediaInput({ id, label, rules, value, onChange, disabled, invalid, describedBy, onBusy }: {
+  id: string;
+  label: string;
+  rules: MediaRules;
+  value: string | boolean | string[];
+  onChange: (value: string | string[]) => void;
+  disabled?: boolean;
+  invalid: boolean;
+  describedBy?: string;
+  onBusy?: (busy: boolean) => void;
+}) {
   const t = useT();
   const session = useSession();
   const picker = useRef<HTMLInputElement>(null);
-  const rules = input.media ?? { multiple: false, maxItems: 1, accept: [] };
   const ids = Array.isArray(value) ? value : typeof value === "string" && value ? [value] : [];
   const [items, setItems] = useState<Record<string, MediaItem>>({});
   const [busy, setBusy] = useState(false);
@@ -172,12 +211,12 @@ export function FileUploadWidget({ id, input, value, onChange, disabled, invalid
     setBusy(true);
     setError(null);
     try {
-      const item = await uploadMedia(session.api, file, key, input.collection);
+      const item = await uploadMedia(session.api, file, key, rules.collection);
       if (!mounted.current) return;
       setRetry(null);
       setItems((all) => ({ ...all, [item.id]: item }));
       const current = latest.current.filter((i) => i !== item.id);
-      set(rules.multiple ? [...current, item.id].slice(0, rules.maxItems) : [item.id]);
+      set(rules.multiple ? [...current, item.id].slice(0, rules.max) : [item.id]);
     } catch (e) {
       if (!mounted.current) return;
       if (e instanceof ApiError && e.maybeApplied) setRetry({ file, key });
@@ -198,10 +237,10 @@ export function FileUploadWidget({ id, input, value, onChange, disabled, invalid
     if (rules.maxSize && file.size > rules.maxSize) return setError(() => later("media.tooLarge", { file: file.name }));
     void send(file, crypto.randomUUID());
   };
-  const full = ids.length >= rules.maxItems;
+  const full = ids.length >= rules.max;
   const viewer = useMediaViewer(ids, items, rules.preview !== false);
   return (
-    <div id={id} tabIndex={-1} role="group" aria-label={input.label} aria-invalid={invalid || undefined} aria-describedby={describedBy} className="flex flex-col gap-3 focus-visible:outline-none">
+    <div id={id} tabIndex={-1} role="group" aria-label={label} aria-invalid={invalid || undefined} aria-describedby={describedBy} className="flex flex-col gap-3 focus-visible:outline-none">
       {ids.length > 0 && (
         <ul className="flex flex-wrap gap-3">
           {ids.map((mediaId, index) => (
@@ -253,15 +292,15 @@ export function FileUploadWidget({ id, input, value, onChange, disabled, invalid
       {error && <p role="alert" className="text-xs text-destructive">{show(error)}</p>}
       <MediaPicker
         open={picking}
-        title={input.label}
+        title={label}
         action={t("picker.use")}
-        rules={{ multiple: rules.multiple, max: rules.multiple ? rules.maxItems - ids.length : 1, accept: rules.accept, maxSize: rules.maxSize, exclude: ids, collection: input.collection }}
+        rules={{ multiple: rules.multiple, max: rules.multiple ? rules.max - ids.length : 1, accept: rules.accept, maxSize: rules.maxSize, exclude: ids, collection: rules.collection }}
         onClose={() => setPicking(false)}
         onPick={(picked) => {
           setPicking(false);
           setItems((all) => ({ ...all, ...Object.fromEntries(picked.map((item) => [item.id, item])) }));
           const fresh = picked.map((item) => item.id).filter((pickedId) => !latest.current.includes(pickedId));
-          set(rules.multiple ? [...latest.current, ...fresh].slice(0, rules.maxItems) : [picked[0]!.id]);
+          set(rules.multiple ? [...latest.current, ...fresh].slice(0, rules.max) : [picked[0]!.id]);
         }}
       />
     </div>

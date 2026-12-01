@@ -29,7 +29,7 @@ writes, for an application whose package is `blog`:
 - in the admin provider:
 
   ```rust
-  .extension_script_v2("stats", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/resources/admin/js/blog/stats.js")), rustcms::admin::Requires { react: "19.3", react_query: "5.104", ui: 4 })
+  .extension_script_v2("stats", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/resources/admin/js/blog/stats.js")), rustcms::admin::Requires { react: "19.3", react_query: "5.104", ui: 5 })
   .extension_style("stats", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/resources/admin/css/blog/stats.css")))
   ```
 
@@ -269,7 +269,55 @@ page's `PageView::Infolist` schema.
 Menus and tooltips work inside a `Dialog`. Every `Dialog` has a close button
 (×, "Close") in its top right corner, after your content, so opening still
 focuses your first field; `closeButton={false}` leaves it out, and
-`closeDisabled` disables it and Escape (for example while saving).
+`closeDisabled` disables it and Escape (for example while saving). Since
+`ui` 5, `footer={…}` puts buttons at the bottom that stay in view while the
+content above them scrolls, and `size` sets the width (`sm`, `md` (the
+default), `lg` or `xl`).
+
+## Form widgets
+
+`ui` 5 gives extensions the widgets of the panel's forms, so an editor of
+your own (a dialog, a page) looks and behaves like a form and follows the
+panel when it changes. They are controlled (`value` and `onChange`) and only
+edit: save through your own route, where the server checks what it receives
+(`AppNodes::parse_for` for rich text, the media rules for files).
+
+<<< @/../../../examples/demo/resources/admin/src/demo/react.tsx#widgets [resources/admin/src/demo/react.tsx]
+
+- **`RichEditor`**: the forms' rich text editor, with its toolbar
+  (`toolbar="compact"` as in repeater rows), formulas, image library,
+  uploads and paste rules. `value` is a document or `null` (none; erasing
+  everything gives `null`); documents are written in the lowest version they
+  need. `field={{ resource, name }}` borrows that field's
+  [application elements](media.md#application-elements) and media
+  collection, read from the resource's schema as its forms read it (the
+  create form, else the view page); without it the editor takes no
+  application element. `collection` overrides the field's. `onBusy` reports
+  uploads in progress: do not save meanwhile.
+- **`RichTextView doc={…} field={…}`**: a document as view pages show it.
+- **`MediaField`**: the forms' media input (thumbnails, upload, the media
+  library, remove, reorder, the image viewer). `value` is an id or `null`,
+  or a list of ids with `rules.multiple`. `rules`: `multiple`, `max`
+  (default 1, or 20 with `multiple`), `accept` (`["image/*"]`), `maxSize`,
+  `preview`, `collection`.
+- **`MediaPicker`** (the library dialog alone), **`MediaThumb`**,
+  **`useImageViewer(images)`** (`{ open(index), viewer }`) and
+  **`useMediaAccess()`** (`{ library, upload }`: hide what the user may not
+  use).
+- **`useMediaUpload()`** returns `upload(file, { collection })`, which uploads
+  as the forms do: the session's CSRF token, one idempotency key for every
+  attempt, at most two at a time, a 429 sent again after `Retry-After`. It
+  resolves to the stored `MediaItem` and rejects with the server's error.
+- **`FormField`**: a field's label (`*` with `required`), help and error, tied
+  to the control with `{id}-help` and `{id}-error`; give a function to receive
+  the control's `aria-invalid` and `aria-describedby`. **`FieldError`** is the
+  error line alone.
+- **`RepeaterRow`**: a row of a list edited in place, as repeaters draw it:
+  title, `actions`, then move up, move down and remove. A move given as `null`
+  shows disabled (the first or last row); left out, it is not shown.
+  **`IconButton`** is its small named icon button.
+
+The types `RichDocument` and `MediaItem` come from `@rustcms/admin-sdk`.
 
 ## Sub-pages
 
@@ -325,7 +373,7 @@ end-to-end tests drive the built page in a browser.
 the one the command carries (older or newer). Run `rustcms make:sdk`: it
 replaces the files you did not edit and lists the ones it kept, and the
 `extension_script_v2` registrations whose `Requires` declare an older `ui`:
-set `ui: 4` there. Then update `package.json` to the versions in `Requires`,
+set `ui: 5` there. Then update `package.json` to the versions in `Requires`,
 run `npm install && npm run build`, and commit.
 
 ## Security notes

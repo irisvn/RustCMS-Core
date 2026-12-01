@@ -100,8 +100,10 @@ runs can overlap) and `redis` (feature `redis`). Directories:
   editor, no `style` attributes), `media` (media inputs), `media-picker`,
   `media-library` (the Media page), `uploads` (`useUploads`: the shared upload
   queue), `links` (belongs-to-many in record forms, ADR 0035),
-  `relation-select`, `secret`, `custom` (extension widgets).
-- `src/components/`: `brand` (logo, dark logo and name from the index config), `react-view` (v2 views: epoch, boundary, props), `toast`
+  `relation-select`, `secret`, `custom` (extension widgets), `rich-text-math`
+  (formulas, ADR 0045), `extension-widgets` (the forms' widgets for v2
+  extensions, `ui` 5: `RichEditor`, `MediaField`, `useMediaUpload`).
+- `src/components/`: `form-parts` (field frame, error line, repeater row and icon button, shared with v2 extensions), `data` (filter form, card footer, pager, load more, notices), `brand` (logo, dark logo and name from the index config), `react-view` (v2 views: epoch, boundary, props), `toast`
   (the region), `ui/` (the kit; `portal`, `tabs`, `menu`, `misc` are `ui` 2).
 - `sdk/`: `@rustcms/admin-sdk`, canonical; copied to the CLI template and the
   demo (`just generated`).

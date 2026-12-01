@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import type * as React from "react";
 import type { ComponentSchema, InputSchema, RepeaterSchema } from "@/api/types";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/input";
+import { FormField, IconButton, ROW_BAR, ROW_BODY, ROW_TITLE, rowCard } from "@/components/form-parts";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { Outer } from "@/schema/conditions";
@@ -112,7 +112,7 @@ export function RepeaterWidget({ id, input, ctx, value, onChange, onBlur, disabl
           return (
             <li
               key={key}
-              className={cn("rounded-lg border bg-card", table && TABLE_ROW, rowHasProblem ? "border-destructive" : "border-border")}
+              className={cn(rowCard(rowHasProblem), table && TABLE_ROW)}
               onDragOver={(e) => {
                 if (dragged.current !== null) e.preventDefault();
               }}
@@ -122,7 +122,7 @@ export function RepeaterWidget({ id, input, ctx, value, onChange, onBlur, disabl
                 dragged.current = null;
               }}
             >
-              <div className={cn("flex items-center gap-1 border-b border-border px-2 py-1.5", table && TABLE_BAR, table?.bar)}>
+              <div className={cn(ROW_BAR, table && TABLE_BAR, table?.bar)}>
                 {repeater.reorderable && !disabled && (
                   <span
                     draggable
@@ -145,7 +145,7 @@ export function RepeaterWidget({ id, input, ctx, value, onChange, onBlur, disabl
                     <span className="truncate">{label}</span>
                   </button>
                 ) : (
-                  <span className={cn("min-w-0 flex-1 truncate px-1 text-sm font-medium", table && "md:sr-only")}>{label}</span>
+                  <span className={cn(ROW_TITLE, table && "md:sr-only")}>{label}</span>
                 )}
                 {repeater.reorderable && !disabled && (
                   <>
@@ -156,7 +156,7 @@ export function RepeaterWidget({ id, input, ctx, value, onChange, onBlur, disabl
                 {repeater.cloneable && canAdd && <IconButton label={t("repeater.clone")} onClick={() => clone(index)}><Copy /></IconButton>}
                 {canRemove && <IconButton label={t("repeater.remove")} onClick={() => remove(index)}><Trash2 /></IconButton>}
               </div>
-              <div id={bodyId} hidden={isFolded} className={table ? cn(TABLE_BODY, table.cols) : "grid grid-cols-1 gap-4 p-4 md:grid-cols-2"}>
+              <div id={bodyId} hidden={isFolded} className={table ? cn(TABLE_BODY, table.cols) : ROW_BODY}>
                 {problem(String(index)) && <p role="alert" className="col-span-full text-xs text-destructive">{problem(String(index))}</p>}
                 {(ctx.rowFlags?.[input.name]?.[index] ?? []).map((flag) => (
                   <p key={flag} role="status" className="col-span-full text-xs text-warning">{flag}</p>
@@ -229,13 +229,7 @@ export function TableHeader({ table }: { table: RepeaterTable }) {
   );
 }
 
-export function IconButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
-  return (
-    <Button type="button" variant="ghost" size="icon" className="size-7 [&_svg]:size-4" aria-label={label} title={label} onClick={onClick} disabled={disabled}>
-      {children}
-    </Button>
-  );
-}
+export { IconButton };
 
 /**
  * A row's hidden inputs (its conditions read the row and `outer`), and the
@@ -301,7 +295,6 @@ function RowField({ input, row, path, problem, server, ctx, disabled, id, onChan
   const error = problem(path);
   const off = disabled || input.disabled;
   const required = input.rules.some((r) => r.rule === "required");
-  const describedBy = [input.help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
   // A nested repeater shows its rows' problems itself, below its own path.
   // Reactions flag rows of the form's own repeaters only.
   // Uploads in a row block saving by row (its input's id), not by input name (ADR 0044).
@@ -309,18 +302,13 @@ function RowField({ input, row, path, problem, server, ctx, disabled, id, onChan
   const nestedCtx: FormContext =
     input.type === "repeater" ? { ...rowCtx, errors: nestedErrors(input.name, path, server), rowFlags: undefined } : rowCtx;
   return (
-    <div className={cn("flex min-w-0 flex-col gap-2", !table && span(input.columnSpan))}>
-      {(input.type !== "checkbox" || isTriState(input)) && (
-        <Label htmlFor={id} className={cn(table && "md:sr-only")}>
-          {input.label}
-          {required && !off && <span className="text-destructive"> *</span>}
-        </Label>
+    <FormField id={id} label={input.label} help={input.help} error={input.type !== "repeater" ? error : undefined} required={required && !off}
+      showLabel={input.type !== "checkbox" || isTriState(input)} tableCell={table} className={cn(!table && span(input.columnSpan))}>
+      {(aria) => (
+        <Widget id={id} input={input} ctx={nestedCtx} value={row[input.name] ?? ""} disabled={off} invalid={!!error}
+          describedBy={aria["aria-describedby"]} onBlur={() => {}} onChange={(value) => onChange({ ...row, [input.name]: value })} />
       )}
-      <Widget id={id} input={input} ctx={nestedCtx} value={row[input.name] ?? ""} disabled={off} invalid={!!error}
-        describedBy={describedBy} onBlur={() => {}} onChange={(value) => onChange({ ...row, [input.name]: value })} />
-      {input.help && <p id={`${id}-help`} className={cn("text-xs leading-5 text-muted-foreground", table && "md:sr-only")}>{input.help}</p>}
-      {error && input.type !== "repeater" && <p id={`${id}-error`} role="alert" className="text-xs leading-5 text-destructive">{error}</p>}
-    </div>
+    </FormField>
   );
 }
 

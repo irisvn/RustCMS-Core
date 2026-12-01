@@ -78,3 +78,38 @@ test("a ui 2 React page writes through the resource API with toasts, menus and t
   await expect(page.getByRole("status").getByText("Tag deleted")).toBeVisible();
   await expect(page.locator(".demo-react-list").getByText(name)).toBeHidden();
 });
+
+// Level 5: the forms' widgets in an extension's own editor, borrowing the
+// posts' content field (its `app.kbd` element), under the real CSP. Nothing
+// is saved, so nothing is left behind.
+test("a ui 5 React page edits with the forms' widgets", async ({ page, watch: _ }) => {
+  await signIn(page, "admin@example.test");
+  await page.goto("/admin/p/react-demo/widgets");
+  const editor = page.getByRole("textbox", { name: "Content" });
+  await expect(editor).toBeVisible();
+  // The borrowed field's element, and the core's formulas, in the compact toolbar.
+  await expect(page.getByRole("button", { name: "Insert an element" })).toBeVisible();
+  await editor.click();
+  await page.keyboard.type("Half: ");
+  await page.getByRole("button", { name: "Formula" }).click();
+  const formula = page.getByRole("dialog", { name: "Formula" });
+  await formula.getByLabel("Formula (LaTeX)").fill("\\frac{1}{2}");
+  await formula.getByRole("button", { name: "Insert" }).click();
+  await expect(editor.locator("math mfrac")).toHaveCount(1);
+  // The media field: upload and library buttons, the required error tied to it.
+  const image = page.getByRole("group", { name: "Image" });
+  await expect(image.getByRole("button", { name: "Upload" })).toBeVisible();
+  await expect(image).toHaveAttribute("aria-describedby", "demo-image-error");
+  // Repeater rows: the first cannot move up; moving swaps the texts.
+  await page.getByLabel("Text").first().fill("first");
+  await page.getByLabel("Text").nth(1).fill("second");
+  await expect(page.getByRole("button", { name: "Move up" }).first()).toBeDisabled();
+  await page.getByRole("button", { name: "Move down" }).first().click();
+  await expect(page.getByLabel("Text").first()).toHaveValue("second");
+  // The preview dialog: its footer, and the document drawn as view pages draw it.
+  await page.getByRole("button", { name: "Preview" }).click();
+  const preview = page.getByRole("dialog", { name: "Preview" });
+  await expect(preview.locator("math mfrac")).toHaveCount(1);
+  await preview.getByRole("button", { name: "Close" }).first().click();
+  expect(await page.locator("[style]").count(), "no inline styles").toBe(0);
+});

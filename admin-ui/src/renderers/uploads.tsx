@@ -60,11 +60,11 @@ export interface Upload {
 }
 
 /** Most files sent at once by one queue, whatever the server allows (its limit is shared). */
-const QUEUE_CONCURRENCY = 2;
+export const QUEUE_CONCURRENCY = 2;
 /** How many times a file refused with 429 is sent again by itself. */
-const AUTO_RETRIES = 3;
+export const AUTO_RETRIES = 3;
 /** Seconds to wait after a 429 without `Retry-After`. */
-const DEFAULT_RETRY_AFTER = 5;
+export const DEFAULT_RETRY_AFTER = 5;
 
 /** Whether a failure may succeed when sent again (with the same key). */
 const retryable = (e: unknown) => !(e instanceof ApiError) || e.maybeApplied || e.status === 429 || e.status === 408 || e.status >= 500 || e.status === 0;

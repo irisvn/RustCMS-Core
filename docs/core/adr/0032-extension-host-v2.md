@@ -130,3 +130,33 @@ CSRF, sub-pages and permission-aware buttons, without shipping a second React.
 - v1 scripts keep working unchanged.
 - Out of scope: lazy chunks, third-party (untrusted) extensions, HMR against
   the running panel.
+
+## Amendment (ui 5): the forms' widgets
+
+Extensions that edit their own data (an answer editor in a dialog, a page of
+settings) rebuilt the panel's editors: TipTap bundled again (hundreds of
+kilobytes, and node types the panel does not know), uploads without the
+queue's bounds, copied field and row styles that drift. Level 5 exports the
+forms' widgets, controlled and on the same insides as the forms:
+
+- `RichEditor` (`value: RichDocument | null`) and `RichTextView`;
+  `field: { resource, name }` borrows that field's `richNodes` and media
+  collection from the resource's schema (the create form, else the view page),
+  so no global list of application nodes is sent and the contract does not
+  change. TipTap stays out of the host modules (ADR 0042).
+- `MediaField` (`MediaRules`: `multiple`, `max`, `accept`, `maxSize`,
+  `preview`, `collection`), `MediaPicker`, `MediaThumb`, `useImageViewer`,
+  `useMediaAccess`, and `useMediaUpload()` (CSRF, one idempotency key per
+  file, two at a time across extensions, a 429 sent again after
+  `Retry-After`). A hook rather than a `host` function: uploads need the
+  session.
+- `FormField`, `FieldError`, `RepeaterRow`, `IconButton`
+  (`components/form-parts.tsx`); the forms' fields and repeater rows use the
+  same parts and classes.
+- `Dialog` gains `footer` (stays in view, the content scrolls) and `size`; the
+  default is unchanged.
+
+They only edit: the extension saves through its own route, where the server
+checks what it receives. `UI_VERSION` and `SDK_UI` are 5; `rustcms make:sdk`
+lists registrations still declaring an older `ui`.
+

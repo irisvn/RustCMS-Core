@@ -7,6 +7,17 @@ All notable changes are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Extensions: SDK `ui` 5 (ADR 0032 amendment) gives v2 extensions the forms'
+  widgets, controlled and on the same insides as the forms: `RichEditor`
+  (`value: RichDocument | null`, `field: { resource, name }` borrows that
+  field's application elements and media collection, `toolbar="compact"`)
+  and `RichTextView`; `MediaField`, `MediaPicker`, `MediaThumb`,
+  `useImageViewer`, `useMediaAccess` and `useMediaUpload()` (CSRF, idempotency
+  key, two at a time, 429 sent again); `FormField`, `FieldError`,
+  `RepeaterRow`, `IconButton`; `Dialog` gains `footer` and `size`. The SDK
+  adds the `RichDocument` and `MediaItem` types. The forms' fields and
+  repeater rows use the same parts. Demo: the React page's *Form widgets*
+  tab. Guide: React pages (Form widgets).
 - Rich text formulas (document version 4, ADR 0045): `math` inside text and
   `mathBlock` on its own line, each a `latex` in a closed LaTeX subset
   (numbers with `,`/`.` decimals, letters, `π`, operators and comparisons,
@@ -24,6 +35,9 @@ All notable changes are documented here. The format follows
   (formulas, formulas on a frontend), error codes.
 
 ### Changed
+- Extensions: `SDK_UI` is 5. Bundles built for `ui` 1 to 4 keep working; to
+  use the new widgets, copy the SDK (`rustcms make:sdk`), set
+  `Requires { ui: 5 }` and rebuild.
 - Rich text: `VERSION` is 4; `Node` gains `Math` and `MathBlock`
   (`#[non_exhaustive]` already). Releases before this one show documents with
   formulas read-only in the panel and refuse them in `rich_text::parse`.

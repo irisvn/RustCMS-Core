@@ -58,6 +58,16 @@
 "Post stats" = "Thống kê bài viết"
 "Live" = "Trực tiếp"
 "React demo" = "Demo React"
+# The React demo's form widgets tab (ui 5).
+"Form widgets" = "Widget của form"
+"The editor of a post's content: its elements and formulas." = "Trình soạn nội dung bài viết: các phần tử và công thức của nó."
+"Image" = "Ảnh"
+"Choose an image." = "Hãy chọn một ảnh."
+"Option" = "Lựa chọn"
+"Text" = "Nội dung"
+"Add an option" = "Thêm lựa chọn"
+"Close" = "Đóng"
+"Nothing written yet." = "Chưa có nội dung."
 # The permission group of `demo.live`.
 "Demo" = "Demo"
 "Latest posts" = "Bài viết mới"

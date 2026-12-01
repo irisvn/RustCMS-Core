@@ -11,6 +11,8 @@ import { PortalContainer } from "./portal";
  * A close button sits after the content (opening still focuses the first
  * field); `closeDisabled` blocks it and Escape while the dialog is busy.
  */
+const WIDTHS = { sm: "max-w-sm", md: "max-w-md", lg: "max-w-2xl", xl: "max-w-4xl" } as const;
+
 export function Dialog({
   open,
   onClose,
@@ -19,6 +21,8 @@ export function Dialog({
   className,
   closeButton = true,
   closeDisabled = false,
+  footer,
+  size = "md",
 }: {
   open: boolean;
   onClose: () => void;
@@ -27,6 +31,10 @@ export function Dialog({
   className?: string;
   closeButton?: boolean;
   closeDisabled?: boolean;
+  /** Buttons at the bottom, always shown: the content above them scrolls. */
+  footer?: React.ReactNode;
+  /** Width: `sm`, `md` (the default), `lg` or `xl`. */
+  size?: "sm" | "md" | "lg" | "xl";
 }) {
   const t = useT();
   const titleId = useId();
@@ -59,15 +67,21 @@ export function Dialog({
         if (!closeDisabled) onClose();
       }}
       className={cn(
-        "m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl border border-border bg-popover p-0 text-foreground shadow-xl backdrop:bg-overlay",
+        "m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-xl border border-border bg-popover p-0 text-foreground shadow-xl backdrop:bg-overlay",
+        WIDTHS[size],
         className,
       )}
     >
       {open && (
         <PortalContainer.Provider value={element}>
-          <div className="relative flex flex-col gap-4 p-5">
-            <h2 id={titleId} className={cn("text-base font-semibold", closeButton && "pr-8")}>{title}</h2>
-            {children}
+          <div className={cn("relative flex flex-col", footer ? "max-h-[calc(100dvh-2rem)]" : "gap-4 p-5")}>
+            <h2 id={titleId} className={cn("text-base font-semibold", closeButton && "pr-8", footer && "px-5 pt-5")}>{title}</h2>
+            {footer ? (
+              <>
+                <div className="flex min-h-0 flex-col gap-4 overflow-y-auto p-5 pt-4">{children}</div>
+                <div className="flex flex-wrap justify-end gap-2 border-t border-border px-5 py-3">{footer}</div>
+              </>
+            ) : children}
             {closeButton && (
               <button
                 type="button"
