@@ -235,14 +235,14 @@ describe("levels", () => {
     const before = host.rustcms;
     const register = vi.fn();
     const Kbd = () => null;
-    host.rustcms = { v2: { versions: { ui: 4 }, registerPage: register, registerRichTextNode: register } };
+    host.rustcms = { v2: { versions: { ui: 5 }, registerPage: register, registerRichTextNode: register } };
     expect(() => sdkRegisterPage("test/x", Probe)).toThrow(/newer panel/);
     expect(() => sdkRegisterRichTextNode("app.x", { view: Kbd })).toThrow(/newer panel/);
-    host.rustcms = { v2: { versions: { ui: 5 }, registerPage: register, registerRichTextNode: register } };
+    host.rustcms = { v2: { versions: { ui: 6 }, registerPage: register, registerRichTextNode: register } };
     sdkRegisterPage("test/x", Probe);
-    expect(register).toHaveBeenCalledWith("test/x", Probe, { ui: 5 });
+    expect(register).toHaveBeenCalledWith("test/x", Probe, { ui: 6 });
     sdkRegisterRichTextNode("app.x", { view: Kbd });
-    expect(register).toHaveBeenCalledWith("app.x", { view: Kbd }, { ui: 5 });
+    expect(register).toHaveBeenCalledWith("app.x", { view: Kbd }, { ui: 6 });
     host.rustcms = before;
   });
 

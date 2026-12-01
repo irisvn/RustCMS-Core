@@ -1,17 +1,20 @@
 // The React demo page (`ReactPage`, `/admin/p/react-demo`): host API v2, on
 // the panel's React, React Query and UI kit, the swatch entry of a
 // category's view page (level 3), the `app.kbd` element of a post's content
-// (level 4), and the forms' widgets (level 5). Built by `npm run build`.
+// (level 4), the forms' widgets (level 5), and a category's highlights, a
+// virtual field (level 6). Built by `npm run build`.
 // The level-5 SDK types; the panel provides the widgets at run time.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type EntryProps,
+  type FieldProps,
   type PageProps,
   type RichDocument,
   type RichNodeEditProps,
   type RichNodeViewProps,
   fieldErrors,
   registerEntry,
+  registerField,
   registerPage,
   registerRichTextNode,
   useAdminMutation,
@@ -29,6 +32,7 @@ import {
   DropdownMenu,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  FieldError,
   FormField,
   Input,
   MediaField,
@@ -283,3 +287,111 @@ function ShortcutEdit(props: RichNodeEditProps<Shortcut>) {
 
 registerRichTextNode<Shortcut>("app.kbd", { view: ShortcutView, edit: ShortcutEdit });
 // #endregion rich-text-node
+
+// #region highlights-field
+type Highlight = { id?: number | null; key?: string; title: string; text: RichDocument | null; image: string | null };
+
+/** Rows get a key of their own (stored ones: their id), so moving them keeps each editor with its row. */
+const keyOf = (h: Highlight, i: number) => h.key ?? (h.id != null ? `id-${h.id}` : `row-${i}`);
+
+/**
+ * A category's highlights (a virtual field, level 6): rows of a title, a
+ * short text and an image, drawn with the forms' parts. The heading follows
+ * the category's name as it is typed; the server's errors land under each
+ * part; `onBusy` holds the save while an image uploads.
+ */
+function HighlightsEdit(props: FieldProps<Highlight[], { name?: string }>) {
+  const items = (props.value ?? []) as Highlight[];
+  const busy = useRef(new Set<string>());
+  const set = (next: Highlight[]) => props.onChange(next);
+  const update = (i: number, patch: Partial<Highlight>) => set(items.map((h, j) => (j === i ? { ...h, ...patch } : h)));
+  const move = (from: number, to: number) => {
+    const next = [...items];
+    next.splice(to, 0, next.splice(from, 1)[0]!);
+    set(next);
+  };
+  const report = (key: string) => (on: boolean) => {
+    if (on) busy.current.add(key);
+    else busy.current.delete(key);
+    props.onBusy(busy.current.size > 0);
+  };
+  return (
+    <div className="demo-highlights" id={props.id} aria-describedby={props.describedBy}>
+      <p className="demo-highlights-heading">
+        {props.t("Highlights of")} {props.values.name?.trim() || props.t("this category")}
+      </p>
+      {props.errors[""] && <FieldError>{props.errors[""]}</FieldError>}
+      <ol className="demo-options">
+        {items.map((h, i) => {
+          const key = keyOf(h, i);
+          const at = `${props.id}-${key}`;
+          return (
+            <li key={key}>
+              <RepeaterRow
+                title={`${i + 1}. ${h.title || props.t("Untitled")}`}
+                invalid={Object.keys(props.errors).some((p) => p.startsWith(`${i}.`))}
+                onMoveUp={props.disabled ? undefined : i > 0 ? () => move(i, i - 1) : null}
+                onMoveDown={props.disabled ? undefined : i < items.length - 1 ? () => move(i, i + 1) : null}
+                onRemove={props.disabled ? undefined : () => set(items.filter((_, j) => j !== i))}
+              >
+                <FormField id={`${at}-title`} label={props.t("Title")} error={props.errors[`${i}.title`]} required>
+                  {(aria) => (
+                    <Input id={`${at}-title`} value={h.title} disabled={props.disabled} {...aria}
+                      onChange={(e) => update(i, { title: e.target.value })} />
+                  )}
+                </FormField>
+                <FormField id={`${at}-image`} label={props.t("Image")} error={props.errors[`${i}.image`]}>
+                  {(aria) => (
+                    <MediaField id={`${at}-image`} label={props.t("Image")} value={h.image}
+                      rules={{ accept: ["image/*"], collection: props.collection }} disabled={props.disabled}
+                      invalid={!!aria["aria-invalid"]} describedBy={aria["aria-describedby"]} onBusy={report(`${key}-image`)}
+                      onChange={(image) => update(i, { image: typeof image === "string" ? image : null })} />
+                  )}
+                </FormField>
+                <FormField id={`${at}-text`} label={props.t("Text")} error={props.errors[`${i}.text`]} className="md:col-span-2">
+                  {(aria) => (
+                    <RichEditor id={`${at}-text`} label={props.t("Text")} value={h.text} toolbar="compact"
+                      field={{ resource: "categories", name: "highlights" }} disabled={props.disabled}
+                      invalid={!!aria["aria-invalid"]} describedBy={aria["aria-describedby"]} onBusy={report(`${key}-text`)}
+                      onChange={(text) => update(i, { text })} />
+                  )}
+                </FormField>
+              </RepeaterRow>
+            </li>
+          );
+        })}
+      </ol>
+      {!props.disabled && (
+        <Button variant="outline" disabled={items.length >= 6}
+          onClick={() => set([...items, { key: crypto.randomUUID(), title: "", text: null, image: null }])}>
+          {props.t("Add a highlight")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** On the category's view page: the titles and texts. */
+function HighlightsView(props: FieldProps<Highlight[]>) {
+  const items = (props.value ?? []) as Highlight[];
+  if (items.length === 0) return <p className="demo-muted">{props.t("No highlights")}</p>;
+  return (
+    <ol className="demo-options">
+      {items.map((h, i) => (
+        <li key={keyOf(h, i)}>
+          <strong>{h.title}</strong>
+          {h.text && <RichTextView doc={h.text} />}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+registerField<Highlight[], { name?: string }>("demo/highlights", { edit: HighlightsEdit, view: HighlightsView });
+
+/** On the category's view page (its infolist): the same list. */
+function HighlightsEntry(props: EntryProps<Highlight[] | null>) {
+  return <HighlightsView {...({ value: props.value, t: props.t } as unknown as FieldProps<Highlight[]>)} />;
+}
+registerEntry("demo/highlights", HighlightsEntry);
+// #endregion highlights-field

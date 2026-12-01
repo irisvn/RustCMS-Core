@@ -42,6 +42,7 @@ import { RelationRepeaterWidget } from "./relation-repeater";
 import { OuterContext } from "./outer";
 import { FileUploadWidget } from "./media";
 import { RichEditorWidget } from "./rich-text";
+import { FormInputsContext, VirtualFieldWidget } from "./virtual-field";
 import { CustomField } from "./custom";
 import { type SecretControl, SecretWidget } from "./secret";
 import { isResourceSecret, parseSecret, parseSecretMap, type SecretRow } from "@/schema/secrets";
@@ -114,9 +115,13 @@ export const withShownChildren = (layout: LayoutSchema, shown: (c: Condition | u
 /** A form's components: its conditions are evaluated here, on every change. */
 export function Components({ components, ctx }: { components: ComponentSchema[]; ctx: FormContext }) {
   const live = useMemo(() => hasConditions(components) || rootNames(components).length > 0, [components]);
-  return live ? <LiveConditions components={components} ctx={ctx} /> : (
+  // The whole form's inputs, for virtual fields reading its values (ADR 0046): the outermost's.
+  const outer = useContext(FormInputsContext);
+  const inputs = useMemo(() => outer ?? inputsOf(components), [outer, components]);
+  const list = live ? <LiveConditions components={components} ctx={ctx} /> : (
     <ShownContext.Provider value={always}><ComponentList components={components} ctx={ctx} /></ShownContext.Provider>
   );
+  return <FormInputsContext.Provider value={inputs}>{list}</FormInputsContext.Provider>;
 }
 
 /** Components inside a form (layouts' children), shown by the form's conditions. */
@@ -605,6 +610,8 @@ export function Widget({ id, input, ctx, value, onChange, onBlur, disabled, inva
       return <RichEditorWidget id={id} label={input.label} value={text} onChange={onChange} disabled={disabled} invalid={invalid} describedBy={describedBy} nullable={input.nullable} onBusy={(busy) => ctx.onBusy?.(input.name, busy)} nodes={input.richNodes} collection={input.collection} toolbar={input.toolbar} />;
     case "custom":
       return <CustomField id={id} input={input} value={text} onChange={onChange} disabled={disabled} invalid={invalid} describedBy={describedBy} />;
+    case "virtual":
+      return <VirtualFieldWidget id={id} input={input} ctx={ctx} value={text} onChange={onChange} disabled={disabled} invalid={invalid} describedBy={describedBy} />;
     case "secret":
       if (isResourceSecret(input)) {
         // An encrypted field: its state and intent live in the form value.

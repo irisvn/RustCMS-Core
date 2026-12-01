@@ -1,6 +1,7 @@
 //! Categories: a plain resource with a has-many relation (its posts, edited
-//! in its form unless the category is a link) and a custom widget
-//! (`demo/color`).
+//! in its form unless the category is a link), a custom widget
+//! (`demo/color`) and a virtual field (`highlights`, drawn by the demo's React
+//! extension and stored in its own table).
 
 use rustcms::admin::*;
 use serde_json::json;
@@ -93,6 +94,13 @@ impl Resource for CategoryResource {
                         }),
                     // #endregion posts-reacts
                     // #endregion posts-repeater
+                    // #region highlights-input
+                    // A virtual field (ADR 0046): drawn by `registerField("demo/highlights")`,
+                    // saved with the category (`admin/fields/category_highlights.rs`).
+                    VirtualInput::make("highlights")
+                        .help("Up to 6, shown at the top of the category's page")
+                        .shown_when(when("layout").eq("posts")),
+                    // #endregion highlights-input
                 ])
                 .aside(components![Section::make("Display").compact().collapsible(false).schema(components![
                     // #region color-input
@@ -108,6 +116,14 @@ impl Resource for CategoryResource {
         ])
     }
     // #endregion form
+
+    // #region virtual-fields
+    fn virtual_fields() -> Vec<Virtual<Self>> {
+        vec![Virtual::of::<crate::admin::fields::category_highlights::Highlights>()
+            .label("Highlights")
+            .collection("post-content")]
+    }
+    // #endregion virtual-fields
 
     // #region table
     /// The list: the category's fields and how many posts each has (those the
@@ -143,6 +159,8 @@ impl Resource for CategoryResource {
                         .schema(components![TextEntry::make("title"), BooleanEntry::make("published")])
                         .shown_when(when("layout").eq("posts")),
                     // #endregion posts-entry
+                    // The highlights (a virtual field), drawn by the demo's entry script.
+                    CustomEntry::make("highlights", "demo/highlights").shown_when(when("layout").eq("posts")),
                 ])
                 .aside(components![
                     Section::make("Display").compact().schema(components![CustomEntry::make("color", "demo/swatch"),])

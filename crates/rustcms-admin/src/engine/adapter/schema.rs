@@ -535,6 +535,74 @@ impl<R: Resource> ResourceAdapter<R> {
         })
     }
 
+    /// A virtual field's input (ADR 0046): included and disabled by its own
+    /// rules, its widget, rich text nodes and collection from its declaration;
+    /// the create form starts from its `initial` value.
+    fn virtual_input_schema(&self, ctx: &Ctx, input: &Input, op: SchemaOperation) -> Option<InputSchema> {
+        let v = self.virtuals.iter().find(|v| v.name == input.name)?;
+        if !self.shown_here(ctx, &input.name) {
+            return None;
+        }
+        let (include, disabled) = match op {
+            SchemaOperation::Create => (v.can_write(Operation::Create, ctx), false),
+            SchemaOperation::Edit => {
+                let writable = v.can_write(Operation::Update, ctx);
+                (v.can_read(ctx), !writable)
+            }
+            SchemaOperation::View => (v.can_read(ctx), true),
+        };
+        if !include {
+            return None;
+        }
+        let mut rules = Vec::new();
+        if v.required && !disabled {
+            rules.push(Rule::Required);
+        }
+        let initial = (op == SchemaOperation::Create).then(|| v.handler.initial(ctx)).filter(|i| !i.is_null());
+        let rich_nodes = match self.rich_nodes.get() {
+            Some(nodes) if !v.rich_nodes.is_empty() => rich_node_schemas(
+                crate::rich_text::Accepts { nodes, only: Some(&v.rich_nodes) },
+                &|text| ctx.t_in(R::SLUG, text),
+            ),
+            _ => Vec::new(),
+        };
+        let label = input.label.clone().or_else(|| v.label.clone()).unwrap_or_else(|| humanize(v.name));
+        Some(InputSchema {
+            kind: InputType::Virtual,
+            name: input.name.clone(),
+            label: ctx.t_in(R::SLUG, &label),
+            value_type: "json",
+            nullable: true,
+            default: initial,
+            disabled,
+            write_only: false,
+            rules,
+            column_span: input.column_span,
+            placeholder: input.placeholder.as_deref().map(|p| ctx.t_in(R::SLUG, p)),
+            help: input.help.as_deref().map(|h| ctx.t_in(R::SLUG, h)),
+            mode: None,
+            options: Vec::new(),
+            relationship: None,
+            widget: Some(v.handler.widget().to_owned()),
+            props: None,
+            media: None,
+            // Where its uploads go and its picker opens: for users who may change it.
+            collection: v.collection.clone().filter(|_| !disabled),
+            links: None,
+            prefix: None,
+            suffix: None,
+            number: None,
+            shown_when: input.shown_when.as_deref().cloned(),
+            clear_when_hidden: false,
+            integer: false,
+            repeater: None,
+            rich_nodes,
+            reacts: false,
+            toolbar: None,
+            options_from: None,
+        })
+    }
+
     pub(super) fn components(
         &self,
         ctx: &Ctx,
@@ -545,6 +613,9 @@ impl<R: Resource> ResourceAdapter<R> {
         components
             .iter()
             .filter_map(|component| match component {
+                Component::Input(input) if input.kind == InputType::Virtual => {
+                    self.virtual_input_schema(ctx, input, op).map(ComponentSchema::Input)
+                }
                 Component::Input(input) if input.kind == InputType::BelongsToMany => links
                     .get(&input.name)
                     .and_then(|l| self.links_input_schema(ctx, input, *l))

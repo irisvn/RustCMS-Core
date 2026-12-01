@@ -1,0 +1,159 @@
+// Virtual fields in the panel (ADR 0046, `ui` 6): drawn by an extension's
+// `registerField`, given the form's values and the server's errors by path,
+// sent only when the form holds them.
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useEffect } from "react";
+import { type UseFormReturn, useForm } from "react-hook-form";
+import type { InputSchema } from "@/api/types";
+import { registerField, reactField, resetWidgets } from "@/lib/widgets";
+import { Components } from "@/renderers/form";
+import { t } from "@/i18n";
+import { type FormValues, defaultValues, fromFormValue, payloadOf, toFormValue } from "@/schema/form";
+
+const kind: InputSchema = {
+  type: "text_input", name: "kind", label: "Kind", valueType: "string", nullable: false, disabled: false, rules: [], columnSpan: 1,
+} as unknown as InputSchema;
+const answers: InputSchema = {
+  type: "virtual", name: "answers", label: "Answers", valueType: "json", nullable: true, disabled: false,
+  rules: [{ rule: "required" }], columnSpan: 2, widget: "acme/answers", richNodes: [], collection: "questions",
+} as unknown as InputSchema;
+const inputs = [kind, answers];
+
+type Seen = { value: unknown; values: Record<string, unknown>; errors: Record<string, string>; mode: string; collection?: string };
+let seen: Seen | null = null;
+
+function AnswersEdit(props: Seen & { onChange: (v: unknown) => void }) {
+  seen = { value: props.value, values: props.values, errors: props.errors, mode: props.mode, collection: props.collection };
+  return (
+    <button type="button" onClick={() => props.onChange([{ text: "new", correct: true }])}>
+      {props.values.kind === "single" ? "single editor" : "multi editor"}
+    </button>
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  resetWidgets();
+  seen = null;
+});
+
+function register() {
+  registerField("acme/answers", { edit: AnswersEdit as never }, { ui: 6 }, 6);
+}
+
+function Harness({ data, errors = {}, onForm }: {
+  data?: Record<string, unknown>;
+  errors?: Record<string, unknown>;
+  onForm?: (form: UseFormReturn<FormValues>) => void;
+}) {
+  const form = useForm<FormValues>({ defaultValues: defaultValues(inputs, data) });
+  useEffect(() => onForm?.(form), [form, onForm]);
+  return (
+    <Components
+      components={inputs}
+      ctx={{ slug: "questions", record: data ? "1" : undefined, control: form.control, errors: errors as never }}
+    />
+  );
+}
+
+describe("registerField", () => {
+  it("takes vendor/name names, an edit component, once", () => {
+    register();
+    expect(reactField("acme/answers")?.edit).toBe(AnswersEdit);
+    expect(() => register()).toThrow(/already registered/);
+    expect(() => registerField("answers", { edit: AnswersEdit as never }, { ui: 6 }, 6)).toThrow(/invalid field name/);
+    expect(() => registerField("acme/x", {} as never, { ui: 6 }, 6)).toThrow(/needs an `edit`/);
+    expect(() => registerField("acme/y", { edit: AnswersEdit as never }, { ui: 6 }, 5)).toThrow(/declares ui 5/);
+  });
+});
+
+describe("values", () => {
+  it("are JSON text in the form, sent only when the field is registered and the form holds them", () => {
+    expect(toFormValue(answers, [{ text: "a" }])).toBe('[{"text":"a"}]');
+    expect(toFormValue(answers, undefined)).toBe("");
+    expect(fromFormValue(answers, "")).toBeUndefined();
+    const values = { kind: "multi", answers: '[{"text":"a"}]' };
+    // Not registered: never sent.
+    expect(payloadOf(inputs, values)).toEqual({ kind: "multi" });
+    register();
+    expect(payloadOf(inputs, values)).toEqual({ kind: "multi", answers: [{ text: "a" }] });
+    // Not loaded (the record came without it): never sent, never erased.
+    expect(payloadOf(inputs, { kind: "multi", answers: "" })).toEqual({ kind: "multi" });
+  });
+});
+
+describe("the field in a form", () => {
+  it("reads the form's values as they change, and reports its own", async () => {
+    register();
+    let form: UseFormReturn<FormValues> | null = null;
+    render(<Harness data={{ kind: "multi", answers: [{ text: "a", correct: true }] }} onForm={(f) => { form = f; }} />);
+    expect(screen.getByRole("button", { name: "multi editor" })).toBeTruthy();
+    expect(seen?.value).toEqual([{ text: "a", correct: true }]);
+    expect(seen?.mode).toBe("edit");
+    expect(seen?.collection).toBe("questions");
+    // Another input changes: the field draws again with it.
+    fireEvent.change(screen.getByLabelText("Kind"), { target: { value: "single" } });
+    expect(await screen.findByRole("button", { name: "single editor" })).toBeTruthy();
+    expect(seen?.values.kind).toBe("single");
+    // Values it receives cannot be changed in place.
+    expect(Object.isFrozen(seen?.value)).toBe(true);
+    // Its change is the form's.
+    fireEvent.click(screen.getByRole("button", { name: "single editor" }));
+    await act(async () => {});
+    expect(form!.getValues("answers")).toBe('[{"text":"new","correct":true}]');
+  });
+
+  it("gets the server's errors under it by path, its own with its parts'", () => {
+    register();
+    render(
+      <Harness
+        data={{ kind: "multi", answers: [] }}
+        errors={{ answers: { type: "server", message: "may not have more than 6 items", types: { "0.text": "is required" } } }}
+      />,
+    );
+    expect(seen?.errors).toEqual({ "0.text": "is required", "": "may not have more than 6 items" });
+    cleanup();
+    // Only its parts: the form's summary is not the field's own error.
+    render(
+      <Harness
+        data={{ kind: "multi", answers: [] }}
+        errors={{ answers: { type: "server", message: t("repeater.rowErrors"), types: { "0.text": "is required" } } }}
+      />,
+    );
+    expect(seen?.errors).toEqual({ "0.text": "is required" });
+  });
+
+  it("is drawn on view pages by its `view` only, and never sees secrets", () => {
+    register();
+    function ReadOnly() {
+      const form = useForm<FormValues>({ defaultValues: defaultValues(inputs, { kind: "multi", answers: [] }) });
+      return <Components components={inputs} ctx={{ slug: "questions", record: "1", control: form.control, errors: {}, readOnly: true }} />;
+    }
+    render(<ReadOnly />);
+    expect(seen).toBeNull();
+    cleanup();
+    const secret = { type: "secret", name: "token", label: "Token", valueType: "secret", nullable: true, disabled: false, rules: [], columnSpan: 1 } as unknown as InputSchema;
+    function WithSecret() {
+      const form = useForm<FormValues>({ defaultValues: { kind: "multi", answers: "[]", token: JSON.stringify({ state: "set", intent: { kind: "replace", value: "sk-123" } }) } });
+      return <Components components={[kind, secret, answers]} ctx={{ slug: "questions", record: "1", control: form.control, errors: {} }} />;
+    }
+    render(<WithSecret />);
+    expect(seen?.values).toEqual({ kind: "multi" });
+  });
+
+  it("says when its extension is missing, or when the record came without it", () => {
+    render(<Harness data={{ kind: "multi", answers: [] }} />);
+    expect(screen.getByText(/needs an extension that is not loaded/)).toBeTruthy();
+    cleanup();
+    register();
+    render(<Harness data={{ kind: "multi" }} />);
+    expect(screen.getByText(/could not be loaded/)).toBeTruthy();
+    expect(seen).toBeNull();
+  });
+
+  it("starts from the create form's value", () => {
+    register();
+    const initial = { ...answers, default: [{ text: "", correct: false }] } as InputSchema;
+    expect(defaultValues([kind, initial])).toEqual({ kind: "", answers: '[{"text":"","correct":false}]' });
+  });
+});

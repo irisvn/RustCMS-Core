@@ -47,6 +47,10 @@ impl<R: Resource> ResourceAdapter<R> {
     /// Whether a field's values never reach the audit log: decided by the
     /// declaration only (never by who is asking).
     pub(super) fn audit_redacted(&self, name: &str) -> bool {
+        // Virtual fields (ADR 0046): by their own declaration.
+        if let Some(v) = self.virtuals.iter().find(|v| v.name == name) {
+            return v.audit_redact || v.readable.is_some();
+        }
         let Some(field) = self.field(name) else { return true };
         let password = self.form.inputs().iter().any(|i| i.name == name && i.mode == Some("password"));
         field.audit_redact || field.readable.is_some() || field.guarded || password
@@ -79,9 +83,27 @@ impl<R: Resource> ResourceAdapter<R> {
         was_trashed: bool,
         always: bool,
     ) -> AppResult<()> {
+        self.audit_outcome_with(ctx, txn, event, before, written, was_trashed, always, Map::new()).await
+    }
+
+    /// As [`Self::audit_outcome`], with `extra` values in the snapshot after
+    /// the write (the virtual fields it saved, ADR 0046).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn audit_outcome_with(
+        &self,
+        ctx: &Ctx,
+        txn: &DatabaseTransaction,
+        event: &str,
+        before: Option<&Map<String, Json>>,
+        written: &Model<R>,
+        was_trashed: bool,
+        always: bool,
+        extra: Map<String, Json>,
+    ) -> AppResult<()> {
         let key = self.key_of(written);
         let stored = self.reload(txn, written).await?;
-        let after = self.audit_snapshot(stored.as_ref().unwrap_or(written));
+        let mut after = self.audit_snapshot(stored.as_ref().unwrap_or(written));
+        after.extend(extra);
         if always || before != Some(&after) {
             self.audit_write(ctx, txn, event, &key, before, Some(&after)).await?;
         }

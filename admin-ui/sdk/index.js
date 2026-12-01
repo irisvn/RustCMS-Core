@@ -11,7 +11,7 @@ function host() {
 }
 
 /** The panel level this SDK is built for (`Requires.ui` must be at least this). */
-export const SDK_UI = 5;
+export const SDK_UI = 6;
 
 function registering(kind) {
   return (name, component) => {
@@ -40,6 +40,13 @@ export const registerEntry = registering("entry");
  * form made from the attributes' kinds.
  */
 export const registerRichTextNode = registering("richTextNode");
+/**
+ * Registers the field drawing a virtual field (`ui` 6, ADR 0046):
+ * `{ edit, view? }`. `edit` draws it in the record's forms, `view` on view
+ * pages (without it, nothing is shown there) and in forms the user may not
+ * change (without it, `edit` disabled).
+ */
+export const registerField = registering("field");
 
 /** `query` as sorted `[name, value]` pairs (duplicates kept): the key part and what is sent. */
 export function queryPairs(query) {

@@ -63,7 +63,7 @@ function Providers({ children }: { children: React.ReactNode }) {
 
 describe("the host's level 5", () => {
   it("exports the forms' widgets", () => {
-    expect(UI_VERSION).toBe(5);
+    expect(UI_VERSION).toBeGreaterThanOrEqual(5);
     for (const name of ["RichEditor", "RichTextView", "MediaField", "MediaPicker", "MediaThumb", "useImageViewer", "useMediaAccess",
       "useMediaUpload", "FormField", "FieldError", "RepeaterRow", "IconButton"]) {
       expect(MODULES.ui, name).toHaveProperty(name);

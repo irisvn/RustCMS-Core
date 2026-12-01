@@ -160,6 +160,7 @@ pub const TEMPLATES: &[(&str, &str)] = &[
     ("document_needs_version", "has a formula, which needs document version 4"),
     ("document_formula", "has an invalid formula (`{reason}` at character {at})"),
     ("document_formula_missing", "has a formula without its LaTeX"),
+    ("virtual_field_stale", "no longer fits this record: edit it"),
     ("max_formulas", "may not have more than {max} formulas"),
     ("document_depth", "is nested too deeply"),
     ("document_structure", "has a list item outside a list"),

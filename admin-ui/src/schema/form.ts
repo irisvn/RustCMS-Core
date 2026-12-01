@@ -4,7 +4,7 @@ import { z } from "zod";
 import { t } from "@/i18n";
 import type { ComponentSchema, EntrySchema, InputSchema, JsonValue, LayoutSchema } from "@/api/types";
 import { asShownDocument } from "@/lib/rich-text";
-import { widget } from "@/lib/widgets";
+import { reactField, widget } from "@/lib/widgets";
 import { checkText, fromText, toText, type WireKind } from "@/lib/wire";
 import { type WireValues, formConditions, hasConditions, hiddenFields } from "./conditions";
 import { changeOf, parseState, relationFormValue, relationRowProblems } from "./relation-rows";
@@ -107,6 +107,8 @@ export const KNOWN_INPUT_TYPES = new Set<string>([
   "date_time_picker",
   "hidden",
   "repeater",
+  // Vocabulary 28 (ADR 0046).
+  "virtual",
 ]);
 
 /** An infolist entry (vocabulary 14): its type ends in `_entry`, including newer ones. */
@@ -152,6 +154,10 @@ export function toFormValue(input: InputSchema, value: unknown): FormValue {
     case "custom":
       // The wire value as JSON text ("" when not set, "null" for null).
       return value === undefined ? "" : JSON.stringify(value);
+    case "virtual":
+      // A virtual field (ADR 0046): its value as JSON text; "" when the record
+      // came without it (not loaded, not readable), and then it is never sent.
+      return value === undefined ? "" : JSON.stringify(value);
     case "file_upload":
       // One media id ("" when not set), or the ordered list of ids.
       if (input.media?.multiple) return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
@@ -193,6 +199,8 @@ export function fromFormValue(input: InputSchema, value: FormValue): unknown {
       return value === "" ? null : (JSON.parse(value as string) as JsonValue);
     case "custom":
       return JSON.parse(value as string) as JsonValue;
+    case "virtual":
+      return value === "" ? undefined : (JSON.parse(value as string) as JsonValue);
     case "file_upload":
       if (input.media?.multiple) return Array.isArray(value) ? value : [];
       return value === "" ? null : value;
@@ -272,6 +280,9 @@ export function payloadOf(
     }
     // A custom input is sent only through its widget, and only when set.
     if (input.type === "custom" && (!widget(input.widget) || values[input.name] === "")) continue;
+    // A virtual field: only through its registered field, and only when the
+    // form holds its value (loaded, or the create form's), never erased unseen.
+    if (input.type === "virtual" && (!reactField(input.widget) || values[input.name] === "")) continue;
     if (dirty && !dirty[input.name]) continue;
     const value = values[input.name];
     if (value === undefined) continue;
@@ -333,6 +344,10 @@ export function zodSchema(inputs: InputSchema[]) {
             ctx.addIssue({ code: "custom", message: t("form.widgetMissing") });
           } else if (value === "") ctx.addIssue({ code: "custom", message: t("issue.required") });
         });
+        break;
+      case "virtual":
+        // Checked by the server (`validate`, by path); the field reports its own errors.
+        shape[input.name] = z.string();
         break;
       case "file_upload": {
         const max = input.media?.maxItems ?? 1;

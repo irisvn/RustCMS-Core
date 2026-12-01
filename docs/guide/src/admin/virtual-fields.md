@@ -1,0 +1,162 @@
+# Virtual fields
+
+Some data edited with a record has no column of its own and does not fit a
+repeater: a question's answers, a category's highlights, a product's
+variants, whose shape and rules depend on other fields. A **virtual field**
+is a field of the record's form without a column:
+
+- an extension draws it in React ([React pages](react-pages.md), SDK `ui` 6),
+  with the form's other values as they are being edited;
+- the application stores it in its own tables, in a handler the panel calls
+  **inside the record's save**: one form, one save button, one transaction;
+- the panel keeps its rules: who may read and write it, conditions, rich text
+  and media checks, errors under the part that caused them, the audit log.
+
+## Quick start
+
+1. Write the handler: how the field loads, checks, saves and deletes.
+
+<<< @/../../../examples/demo/src/admin/fields/category_highlights.rs#virtual-field [src/admin/fields/category_highlights.rs]
+
+2. Declare it on the resource, and place it in the form:
+
+<<< @/../../../examples/demo/src/admin/resources/category_resource.rs#virtual-fields [src/admin/resources/category_resource.rs]
+
+<<< @/../../../examples/demo/src/admin/resources/category_resource.rs#highlights-input [src/admin/resources/category_resource.rs]
+
+3. Draw it in an extension (`registerField`):
+
+<<< @/../../../examples/demo/resources/admin/src/demo/react.tsx#highlights-field [resources/admin/src/demo/react.tsx]
+
+The demo's category form shows it under its posts; its view page draws it
+with a `CustomEntry` of the same name.
+
+## The handler
+
+`VirtualField` is implemented once per field:
+
+| Item | What it does |
+|---|---|
+| `NAME` | the input's name (`[a-z][a-z0-9_]*`, 64 at most), unique among the resource's fields, relations and inputs |
+| `WIDGET` | the extension's field, `vendor/name` (`registerField`) |
+| `DEPENDS_ON` | inputs whose change re-checks the stored value when the field is not sent (below) |
+| `load(ctx, txn, record)` | the value the form opens with, read from your tables |
+| `initial(ctx)` | the value a create form starts with (default `null`) |
+| `validate(ctx, txn, value, written, stored, check)` | checks a value against the record as it will be written (`written`: every field, after the hooks) and as stored (`stored`, `None` on create); returns the value `save` receives |
+| `save(ctx, txn, record, value)` | writes it: insert, update, delete |
+| `delete(ctx, txn, record)` | removes what `save` stored when the record is deleted for good (default: nothing, your foreign keys cascade) |
+
+`Virtual::of::<H>()` declares it in `Resource::virtual_fields()`, with
+`.label(..)`, `.readable(..)`, `.creatable(..)`, `.updatable(..)`,
+`.required()` (a value that is not `null`), `.audit_redact()`,
+`.rich_nodes([..])` (the [application elements](media.md#application-elements)
+its rich text may hold) and `.collection(..)` (where its files go).
+`VirtualInput::make(name)` places it in the form, with `.help(..)`,
+`.column_span(..)` and `.shown_when(..)`; a generated form places every
+virtual field at its end.
+
+### Checking
+
+`validate` reports through `check` (a `Checker`), so the panel keeps its own
+rules:
+
+- `check.error(path, message)`: an error under `name.path`
+  (`highlights.1.title`); `""` for the field itself. Use the panel's messages
+  (`is required`, `is invalid`, `may not have more than {max} items`, …) to
+  have them translated.
+- `check.rich_text(path, &value)`: the document checked by the panel's parser
+  with the field's `rich_nodes` (closed schema, bounds); returns the document
+  to store (in the lowest version it needs, defaults filled in), its images
+  joining the media check. **Store what it returns**, never the document as
+  sent.
+- `check.media(path, &ids, accept, max_size)`: files checked with the
+  record's at the end of the save: the user may see them, of an accepted type
+  and size.
+
+**Ids are input.** A value that names rows to update or delete (an answer's
+`id`) comes from the user: match each one against rows of *this* record and
+refuse the others, as the demo does. Otherwise a user who may edit one record
+could rewrite another's rows.
+
+### When it runs
+
+In a create or an update, after the request's columns are checked:
+
+1. the virtual fields leave the input; one the user may not write is refused
+   (`is not allowed`), one its conditions hide is dropped;
+2. `mutate_before_*`, then **`validate`** of each field sent (errors come back
+   with a 422; a request with bad columns and a bad virtual value answers the
+   columns first);
+3. the record, its links and its repeater rows are written;
+4. **`save`**, in the same transaction, under the record's lock;
+5. the media check, `after_save`, the audit log, commit. An error anywhere
+   rolls everything back, your rows included.
+
+A field not sent is left as it is. When an input in `DEPENDS_ON` changes (by
+the request or a hook), or the conditions newly show the field, and the field
+is not sent, its stored value is loaded and validated: if it no longer fits,
+the save is refused with one message under the field (`no longer fits this
+record: edit it`), never the details (they describe stored data).
+
+`save` writes **only your own tables keyed by the record**, never a
+registered resource (its policy, scope and audit would be skipped). Anything
+else that writes those tables (a route, a job) locks the record first with
+`ctx.lock_record::<R>(txn, key)`, so writes never interleave.
+
+### Reading
+
+`load` runs for one record only: its page (edit, view) and the response after
+a save, never for lists or exports. A `load` that fails (or, after a save,
+runs out of time) leaves the field out and names it in the envelope's
+`unloaded`; the form then shows it as not loaded and never sends it, so it
+cannot be erased unseen.
+
+### Audit
+
+A saved field is logged with the record's entry as its size and a keyed
+digest, compared before and after the save: unchanged, nothing is logged. A
+field under `.readable(..)` or `.audit_redact()` is redacted.
+
+## The field in the panel
+
+`registerField(name, { edit, view? })` (SDK `ui` 6, `Requires { ui: 6 }`)
+registers the components. `edit` draws the field in create and edit forms,
+`view` on view pages (also inside a form shown read-only). Both get
+`FieldProps`:
+
+| Prop | |
+|---|---|
+| `value`, `onChange(value)` | the value (as `load` gave it, `initial` on create), and a new one (sent with the form) |
+| `values` | the form's other values as they are being edited (wire format): draw differently when they change |
+| `errors` | the server's messages under the field: `""` for the field, else by sub-path (`"0.title"`) |
+| `onBusy(busy)` | background work (an upload): the form waits before saving |
+| `mode`, `record` | `"create"` or `"edit"`, and the record's key |
+| `richNodes`, `collection` | the declaration's elements and collection (`RichEditor field={{ resource, name }}` takes them too) |
+| `id`, `label`, `disabled`, `invalid`, `describedBy`, `t`, `locale` | as for any input |
+
+Use the [form widgets](react-pages.md#form-widgets) (`RichEditor`,
+`MediaField`, `FormField`, `RepeaterRow`) to look like the panel's forms.
+Values are frozen: build a new value, never change the one you were given.
+A field whose extension is not loaded, or that throws, is shown as
+unavailable and is not sent.
+
+On a view page declared with an [infolist](infolists.md), show the field with
+`CustomEntry::make(name, "vendor/name")` and `registerEntry`: its value comes
+with the record.
+
+## Not supported
+
+- Virtual fields inside repeater rows, and resources with virtual fields as
+  the rows of a relationship repeater (refused at boot: those rows are written
+  without them).
+- Other inputs' conditions, computed rules and form reactions reading or
+  patching a virtual field (refused at boot).
+- CSV imports (they never carry a virtual field); actions write through their
+  own handler (no `validate`: an action changing a `DEPENDS_ON` input keeps
+  the field's data valid itself).
+
+## Related pages
+
+- [Forms](forms.md), [React pages](react-pages.md), [custom fields](custom-fields.md)
+- [Media and rich text](media.md), [infolists](infolists.md)
+- [Error codes](../reference/error-codes.md)

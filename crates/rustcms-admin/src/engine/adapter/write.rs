@@ -30,19 +30,29 @@ impl<R: Resource> ResourceAdapter<R> {
             labels: BTreeMap::new(),
             trashed: false,
             counts: BTreeMap::new(),
+            unloaded: Vec::new(),
         };
         // Re-read in scope: a write may move the record out of the user's scope
         // (e.g. a new owner), and then the response shows nothing of it.
+        let started = tokio::time::Instant::now();
         let hydrate = async {
             match self.find_model(ctx, &ctx.db, &key).await {
-                Ok(model) => Ok(self.envelopes(ctx, vec![model]).await?.remove(0)),
-                Err(AppError::NotFound) => Ok(key_only(key.clone())),
+                Ok(model) => Ok((self.envelopes(ctx, vec![model.clone()]).await?.remove(0), Some(model))),
+                Err(AppError::NotFound) => Ok((key_only(key.clone()), None)),
                 Err(err) => Err(err),
             }
         };
         let hydrated = tokio::time::timeout(budget, hydrate).await;
         match hydrated.unwrap_or_else(|_| Err(AppError::internal("post-commit hydration timed out"))) {
-            Ok(envelope) => envelope,
+            Ok((mut envelope, model)) => {
+                // Virtual fields with what is left of the budget: the record's data
+                // is already there, and a slow `load` only leaves its field out.
+                if let Some(model) = model {
+                    let left = budget.saturating_sub(started.elapsed());
+                    self.load_virtuals(ctx, &model, &mut envelope, Some(left)).await;
+                }
+                envelope
+            }
             Err(err) => {
                 tracing::warn!(resource = R::SLUG, %key, %err, "write committed; response without record data");
                 key_only(key)

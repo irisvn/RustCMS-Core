@@ -61,6 +61,7 @@ export const sidebar: DefaultTheme.SidebarItem[] = [
       { text: "Import and export", link: '/admin/import-export' },
       { text: "Media, uploads & rich text", link: '/admin/media' },
       { text: "Custom fields", link: '/admin/custom-fields' },
+      { text: "Virtual fields", link: '/admin/virtual-fields' },
       { text: "Customizing the panel", link: '/admin/customizing' },
       { text: "Theming and branding", link: '/admin/theming' },
       { text: "React pages", link: '/admin/react-pages' },

@@ -61,6 +61,7 @@ pub(super) fn check_infolist<C: ColumnTrait, E: EntityTrait>(
     fields: &[Field],
     columns: &HashMap<String, ColumnInfo<C>>,
     relations: &[Relation],
+    virtuals: &HashSet<&'static str>,
 ) {
     let owner = format!("resource `{slug}`");
     let mut names = HashSet::new();
@@ -105,9 +106,10 @@ pub(super) fn check_infolist<C: ColumnTrait, E: EntityTrait>(
             EntryType::ComputedEntry => {
                 assert!(is_computed, "{owner}: computed entry `{name}` names no value of `computed()`")
             }
+            // A virtual field's value comes with the record (ADR 0046): drawn by an entry script.
             EntryType::CustomEntry => assert!(
-                field.is_some() || is_computed,
-                "{owner}: custom entry `{name}` names no field and no computed value"
+                field.is_some() || is_computed || virtuals.contains(name),
+                "{owner}: custom entry `{name}` names no field, computed value or virtual field"
             ),
             _ => assert!(field.is_some(), "{owner}: entry `{name}` is not a field"),
         }
@@ -540,18 +542,27 @@ impl<R: Resource> ResourceAdapter<R> {
                 }
                 (field.display_label(), self.column(&entry.name).kind.name(), field.belongs_to)
             }
-            None => {
-                let computed = self.computed.iter().find(|c| c.name == entry.name)?;
-                if !computed.can_read(ctx) {
-                    return None;
+            None => match self.virtuals.iter().find(|v| v.name == entry.name) {
+                Some(v) => {
+                    if !v.can_read(ctx) {
+                        return None;
+                    }
+                    (v.label.clone().unwrap_or_else(|| humanize(v.name)), "json", None)
                 }
-                (humanize(&entry.name), "json", None)
-            }
+                None => {
+                    let computed = self.computed.iter().find(|c| c.name == entry.name)?;
+                    if !computed.can_read(ctx) {
+                        return None;
+                    }
+                    (humanize(&entry.name), "json", None)
+                }
+            },
         };
         let relation = entry.kind == EntryType::RelationEntry;
         let relationship = relationship.filter(|_| relation);
         let link = relationship.is_some_and(|r| links.links.get(r).copied().unwrap_or(false));
-        let computed = self.field(&entry.name).is_none();
+        // A virtual field's value is in the record's data, as a field's.
+        let computed = self.field(&entry.name).is_none() && !self.virtuals.iter().any(|v| v.name == entry.name);
         let mut schema = entry_schema(entry, &label, value_type, relationship, link, computed, &t);
         if entry.kind == EntryType::RichTextEntry {
             schema.rich_nodes = self.rich_node_schemas(ctx, &entry.name);

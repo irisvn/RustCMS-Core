@@ -49,9 +49,9 @@ db_test!(migrations_roll_back_and_forward_keeping_ids, migrate = Migrator, |db: 
     db.conn().execute_unprepared(insert).await.unwrap();
     db.conn().execute_unprepared("DELETE FROM posts WHERE id = 2").await.unwrap();
     // Back to before the categories migration (categories, deleted_at, media, color,
-    // attributes, tags, integrations, tag kinds, category layouts, tag parents): its rebuild (SQLite,
-    // PostgreSQL) or in-place change (MySQL) is undone.
-    Migrator::down(db.conn(), Some(10)).await.unwrap();
+    // attributes, tags, integrations, tag kinds, category layouts, tag parents, category
+    // highlights): its rebuild (SQLite, PostgreSQL) or in-place change (MySQL) is undone.
+    Migrator::down(db.conn(), Some(11)).await.unwrap();
     assert!(!sea_orm_migration::SchemaManager::new(db.conn()).has_table("categories").await.unwrap());
     db.conn().execute_unprepared(insert).await.unwrap();
     assert_eq!(max_id().await, Some(3), "rollback keeps the id high-water mark");
@@ -147,6 +147,7 @@ fn migration_names_never_change() {
             "m20261118_000001_add_kind_to_tags".to_owned(),
             "m20261119_000001_add_layout_to_categories".to_owned(),
             "m20261124_000001_add_parent_to_tags".to_owned(),
+            "m20261201_000001_create_category_highlights".to_owned(),
         ]),
         "{names:?}"
     );

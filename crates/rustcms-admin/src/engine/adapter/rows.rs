@@ -321,6 +321,8 @@ impl<R: Resource> ResourceAdapter<R> {
             let model = active.update(txn.as_ref()).await.map_err(|e| self.map_db_err(ctx, e))?;
             R::after_trash(ctx, txn, &model).await
         } else {
+            // What the virtual fields stored goes first, before the record (ADR 0046).
+            self.delete_virtuals(ctx, txn, &model).await?;
             Entity::<R>::delete_many()
                 .filter(self.pk.eq(model.get(self.pk)))
                 .exec(txn.as_ref())
@@ -787,9 +789,14 @@ pub(super) fn row_repeaters(slug: &str, form: &Form, relations: &[Relation]) -> 
             assert!(
                 !matches!(
                     row.kind,
-                    InputType::Repeater | InputType::BelongsToMany | InputType::Secret | InputType::SecretMap
+                    InputType::Repeater
+                        | InputType::BelongsToMany
+                        | InputType::Secret
+                        | InputType::SecretMap
+                        | InputType::Virtual
                 ),
-                "{here}: `{row_name}`: repeaters, belongs-to-many and secret inputs cannot be in relationship rows"
+                "{here}: `{row_name}`: repeaters, belongs-to-many, secret inputs and virtual fields cannot be in \
+                 relationship rows"
             );
             assert!(
                 row.content.as_deref().is_none_or(|c| !c.has_rules()),

@@ -85,6 +85,11 @@ pub trait DynResource: Send + Sync {
     /// checked with the parent's).
     #[doc(hidden)]
     fn field_is_encrypted(&self, name: &str) -> bool;
+    /// Whether the resource declares virtual fields (ADR 0046).
+    fn has_virtual_fields(&self) -> bool;
+    /// Locks the record `key` (active or trashed) until `txn` commits; whether
+    /// it exists. See [`Ctx::lock_record`](crate::Ctx::lock_record).
+    async fn lock_record(&self, txn: &sea_orm::DatabaseTransaction, key: &str) -> AppResult<bool>;
     /// Wire kind of the primary key.
     fn key_kind(&self) -> &'static str;
     /// `key` in canonical form (`01` → `1`), if it is a valid key.
@@ -654,6 +659,11 @@ impl Registry {
                 assert!(
                     !resource.relations().iter().any(|r| r.is_many() && r.target == crate::media::SLUG),
                     "{here}: a resource with relationship repeaters cannot link media records (belongs-to-many)"
+                );
+                // Rows are written without the child's virtual fields (ADR 0046).
+                assert!(
+                    !child.has_virtual_fields(),
+                    "{here}: `{target}` has virtual fields: it cannot be the rows of a relationship repeater"
                 );
                 for input in &inputs {
                     // A row's references are checked as a form's: `belongs_to` read (no

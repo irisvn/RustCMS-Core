@@ -91,7 +91,7 @@ pub fn provider() -> AdminProvider {
         .extension_script_v2(
             "demo-react",
             include_str!("../../resources/admin/js/demo/react.js"),
-            Requires { react: "19.3", react_query: "5.104", ui: 5 },
+            Requires { react: "19.3", react_query: "5.104", ui: 6 },
         )
         .extension_style("demo-react", include_str!("../../resources/admin/css/demo/react.css"))
         // #endregion react-extension
