@@ -62,6 +62,13 @@ fn run_with(project: &Project, options: &Options, cargo: &dyn Fn() -> Command) -
     println!("  read {}/v/{}/upgrade.html", release::PAGES, release::VERSION);
     println!("  rustcms migrate && cargo test");
     println!("  commit Cargo.toml and Cargo.lock together");
+    // A kit for AI agents written for an older version.
+    let agents = std::fs::read_to_string(project.root.join("AGENTS.md")).unwrap_or_default();
+    if let Some(kit) = crate::agents::block_version(&agents)
+        && semver::Version::parse(release::VERSION).is_ok_and(|now| kit < now)
+    {
+        println!("  rustcms agents   (AGENTS.md and the skills are for RustCMS {kit})");
+    }
     Ok(ExitCode::SUCCESS)
 }
 
@@ -200,7 +207,7 @@ fn print_changes(before: &str, after: &str) {
 }
 
 /// The lockfile Cargo uses for the application (a parent workspace's, if any).
-fn lockfile(root: &Path, cargo: &dyn Fn() -> Command) -> anyhow::Result<PathBuf> {
+pub(crate) fn lockfile(root: &Path, cargo: &dyn Fn() -> Command) -> anyhow::Result<PathBuf> {
     let output =
         cargo().args(["locate-project", "--workspace", "--message-format", "plain"]).current_dir(root).output()?;
     if !output.status.success() {
@@ -223,7 +230,7 @@ fn update_lockfile(root: &Path, cargo: &dyn Fn() -> Command) -> anyhow::Result<(
     Ok(())
 }
 
-fn cargo() -> Command {
+pub(crate) fn cargo() -> Command {
     Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
 }
 

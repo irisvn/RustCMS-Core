@@ -142,6 +142,15 @@ Create an admin widget script in `resources/admin/js`
 |---|---|
 | `<name>` | Widget name, `vendor/name`, e.g. `acme/color` |
 
+### `agents`
+
+Write or refresh the kit for AI agents: AGENTS.md, CLAUDE.md, .claude/skills (edited files are kept)
+
+| Argument | Description |
+|---|---|
+| `--dry-run` | Show what would change without writing it |
+| `--force` | Replace kit files you edited (the changes are printed first) |
+
 ### `doctor`
 
 Check that this machine can build an application

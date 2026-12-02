@@ -1,6 +1,6 @@
 # Bộ kit cho AI agent trong app và lệnh `rustcms dev` (v3, 2026-12-02)
 
-Trạng thái: **đề xuất, chưa duyệt.** Rút ra từ việc đọc Laravel for Rust 0.1.3
+Trạng thái: **phần A đang làm (2026-12-03, ADR 0047)**; phần B (`rustcms dev`, watch) để sau. Rút ra từ việc đọc Laravel for Rust 0.1.3
 (`laravel/rust-framework`, `laravel/rust`), mục 1 và 5 của bài so sánh
 (iris-brain `knowledge/laravel-for-rust.md`). Phần A và B độc lập: làm, review
 và phát hành riêng.

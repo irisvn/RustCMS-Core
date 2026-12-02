@@ -6,6 +6,16 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- A kit for AI agents in applications (ADR 0047): `rustcms new` writes
+  `AGENTS.md` (conventions and the rules that keep an application safe),
+  `CLAUDE.md` and six skills in `.claude/skills`, linked to the guide of the
+  application's RustCMS version; `rustcms agents` adds or refreshes it and
+  keeps what the developer edited (`.rustcms/agents.json`, `--dry-run`,
+  `--force`); `rustcms upgrade` reminds to run it. The examples carry it.
+- The guide as Markdown: each build also publishes `llms.txt`,
+  `llms-full.txt` and `md/<page>.md` (code samples included, absolute links).
+
 ### Security
 - `pin-project-lite` 0.2.17 → 0.2.19: every earlier version was yanked for a
   soundness bug (a `Drop` that breaks the pin drop guarantee was accepted).

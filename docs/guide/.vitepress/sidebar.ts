@@ -17,6 +17,7 @@ export const sidebar: DefaultTheme.SidebarItem[] = [
       { text: "Configuration", link: '/getting-started/configuration' },
       { text: "Directory structure", link: '/getting-started/directory-structure' },
       { text: "Deployment", link: '/getting-started/deployment' },
+      { text: "AI agents", link: '/getting-started/ai-agents' },
     ],
   },
   {

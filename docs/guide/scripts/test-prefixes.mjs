@@ -1,6 +1,7 @@
 // Builds the guide for each published prefix into a copy of the Pages layout,
 // serves it like GitHub Pages (a missing URL gets the site's root 404.html)
-// and checks deep pages, their assets, the search index, the dev banner and 404.
+// and checks deep pages, their assets, the search index, the dev banner, 404
+// and the Markdown export (llms.txt, md/ pages) with its absolute URLs.
 //
 //   node scripts/test-prefixes.mjs        (about 20 s)
 import { execFileSync } from 'node:child_process'
@@ -17,14 +18,13 @@ const builds = [
   { base: '/RustCMS/', out: site },
   { base: '/RustCMS/v/9.9.9/', out: join(site, 'v/9.9.9') },
   { base: '/RustCMS/dev/', out: join(site, 'dev'), channel: 'dev' },
+  { base: '/RustCMS/v/9.9.9-rc.1/', out: join(site, 'v/9.9.9-rc.1') },
 ]
 try {
   for (const b of builds) {
-    execFileSync('npx', ['vitepress', 'build'], {
-      cwd: guide,
-      stdio: 'pipe',
-      env: { ...process.env, DOCS_BASE: b.base, DOCS_OUT: b.out, DOCS_CHANNEL: b.channel ?? '', DOCS_VERSION: '9.9.9', DOCS_SHA: 'abcdef1234567890' },
-    })
+    const env = { ...process.env, DOCS_BASE: b.base, DOCS_OUT: b.out, DOCS_CHANNEL: b.channel ?? '', DOCS_VERSION: '9.9.9', DOCS_SHA: 'abcdef1234567890' }
+    execFileSync('npx', ['vitepress', 'build'], { cwd: guide, stdio: 'pipe', env })
+    execFileSync('node', [join(guide, 'scripts/markdown.mjs')], { cwd: guide, stdio: 'pipe', env })
     execFileSync('node', [join(guide, 'scripts/check-site.mjs'), b.out], { stdio: 'pipe', env: { ...process.env, DOCS_BASE: b.base } })
   }
 
@@ -61,6 +61,17 @@ try {
       assert.equal(/name="robots" content="noindex"/.test(page.body), dev, `${b.base} robots`)
       assert.equal(page.body.includes('describes unreleased changes'), dev, `${b.base} banner`)
       assert.ok(page.body.includes(dev ? 'main (unreleased)' : 'RustCMS 9.9.9 · source abcdef123456'), `${b.base} footer`)
+      // Markdown: every URL it gives is on this prefix of the published site, and served.
+      const llms = await get(`${b.base}llms.txt`)
+      assert.equal(llms.status, 200, `${b.base} llms.txt`)
+      const md = `https://irisvn.github.io${b.base}md/admin/resources.md`
+      assert.ok(llms.body.includes(md), `${b.base} llms.txt lists ${md}`)
+      const nested = await get(new URL(md).pathname)
+      assert.equal(nested.status, 200, `${b.base} md/admin/resources.md`)
+      const urls = [...nested.body.matchAll(/\]\((https:\/\/irisvn\.github\.io\/RustCMS\/[^)#\s]+)/g)].map((m) => m[1])
+      assert.ok(urls.length > 0 && urls.every((u) => u.startsWith(`https://irisvn.github.io${b.base}`)), `${b.base} md links on the prefix`)
+      for (const u of new Set(urls)) assert.equal((await get(new URL(u).pathname)).status, 200, u)
+      assert.equal((await get(`${b.base}llms-full.txt`)).status, 200, `${b.base} llms-full.txt`)
     }
     for (const missing of ['/RustCMS/nope.html', '/RustCMS/v/9.9.9/nope.html', '/RustCMS/dev/a/b.html']) {
       const res = await get(missing)
@@ -74,7 +85,7 @@ try {
   } finally {
     server.close()
   }
-  console.log('prefixes /RustCMS/, /RustCMS/v/9.9.9/, /RustCMS/dev/: deep pages, assets, search, banner, 404')
+  console.log('prefixes /RustCMS/, /RustCMS/v/9.9.9/, /RustCMS/dev/, /RustCMS/v/9.9.9-rc.1/: deep pages, assets, search, banner, 404, Markdown')
 } finally {
   rmSync(pagesRoot, { recursive: true, force: true })
 }

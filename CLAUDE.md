@@ -83,4 +83,7 @@
   The tag must point at a commit on `main` whose code passed CI (any run with the same
   `scripts/ci-fingerprint.sh`; the Release workflow checks). A test that reads a file under `docs/` adds it
   to that script, or docs-only commits would skip it.
+- Kit for AI agents in applications (ADR 0047, `crates/rustcms-cli/templates/agents`): a new rule or convention
+  applications must follow goes into its `AGENTS.md` (and the rule list in `agents.rs` tests); its guide links are
+  checked by `docs/guide/scripts/check-kit.mjs`; `just generated` refreshes the examples' kit.
 - Before review, check changes against `docs/core/review-checklist.md`; reviews are exhaustive and batched.

@@ -17,6 +17,9 @@ blog/
 ├── .github/workflows/ci.yml     # CI: formatting, lints and the tests on SQLite
 ├── rustfmt.toml                 # the formatting CI checks (`cargo fmt`)
 ├── README.md                    # the commands and this layout, for your team
+├── AGENTS.md, CLAUDE.md         # the kit for AI agents (rustcms agents refreshes it)
+├── .claude/skills/              # one skill per task, for agents that read skills
+├── .rustcms/agents.json         # checksums of the kit as installed (commit it)
 ├── config/                      # app.toml, auth.toml, http.toml, log.toml
 ├── lang/vi.toml                 # translations of your admin labels and messages
 ├── resources/README.md          # what goes in resources/ (empty at first)

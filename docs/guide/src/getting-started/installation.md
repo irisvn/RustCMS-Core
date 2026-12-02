@@ -111,6 +111,10 @@ A tag that does not exist, or dependencies that do not resolve, fail the
 command; the project is left in place to inspect. The first build compiles
 everything and takes a few minutes; later builds only compile your code.
 
+It also writes a kit for AI coding agents (`AGENTS.md`, `CLAUDE.md`,
+`.claude/skills`), linked to the guide of this version: see
+[AI agents](ai-agents.md).
+
 Commit `Cargo.lock`: it pins the exact commit and every dependency, so your
 team and your CI build what you tested (the generated `.github/workflows/ci.yml`
 runs `cargo test --locked`).
