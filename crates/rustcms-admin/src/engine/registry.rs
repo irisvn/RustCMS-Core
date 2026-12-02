@@ -88,7 +88,7 @@ pub trait DynResource: Send + Sync {
     /// Whether the resource declares virtual fields (ADR 0046).
     fn has_virtual_fields(&self) -> bool;
     /// Locks the record `key` (active or trashed) until `txn` commits; whether
-    /// it exists. See [`Ctx::lock_record`](crate::Ctx::lock_record).
+    /// it exists. See [`Ctx::lock_record`].
     async fn lock_record(&self, txn: &sea_orm::DatabaseTransaction, key: &str) -> AppResult<bool>;
     /// Wire kind of the primary key.
     fn key_kind(&self) -> &'static str;
