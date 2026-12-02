@@ -4,7 +4,8 @@
 # `ci-passed-<fingerprint>` (ci.yml, job `passed`). Exits 1 when there is none.
 #
 # An artifact's name is not trusted: a run counts only when it is a CI run of
-# this repository (never a fork) and the commit it ran on has that very
+# this repository (never a fork), its job `passed` succeeded, and the commit
+# it ran on has that very
 # fingerprint, so the workflow that wrote the record is the one of the code it
 # vouches for. Needs GH_TOKEN (actions: read), GITHUB_REPOSITORY and a clone
 # of the repository that can fetch the run's commit.
@@ -24,6 +25,10 @@ printf '%s\n' "$runs" | while read -r id sha; do
   url=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" \
     --jq 'select(.path == ".github/workflows/ci.yml" and .head_sha == "'"$sha"'") | .html_url')
   [ -n "$url" ] || continue
+  # The job `passed` itself succeeded (an artifact can be uploaded by any step).
+  ok=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+    --jq '.jobs[] | select(.name == "passed" and .conclusion == "success") | .id')
+  [ -n "$ok" ] || continue
   git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch -q --depth 1 origin "$sha" 2>/dev/null || continue
   [ "$(sh "$here/ci-fingerprint.sh" "$sha")" = "$fp" ] || continue
   echo "$url"
