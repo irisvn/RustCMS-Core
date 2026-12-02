@@ -5,7 +5,7 @@
 import { Node } from "@tiptap/core";
 import { Plugin } from "@tiptap/pm/state";
 import { ReactNodeViewRenderer, type ReactNodeViewProps } from "@tiptap/react";
-import { createElement, useId, useMemo, useRef, useState } from "react";
+import { createElement, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Label, Textarea } from "@/components/ui/input";
@@ -209,6 +209,16 @@ export function FormulaFields({ initial, kind, blockAllowed, editing, onClose, o
   const [chosen, setChosen] = useState<FormulaKind>(blockAllowed ? kind : "math");
   const [tried, setTried] = useState(false);
   const source = useRef<HTMLTextAreaElement>(null);
+  // Where the caret goes once a template is in (set as the value commits, never a
+  // frame later: typing right after a button must not land somewhere else).
+  const caretAt = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const at = caretAt.current;
+    if (at === null || !source.current) return;
+    caretAt.current = null;
+    source.current.focus();
+    source.current.setSelectionRange(at, at);
+  }, [latex]);
   const checked = checkFormula(latex);
   const error = "error" in checked ? checked.error : null;
   const insert = (text: string, caret = text.length) => {
@@ -216,13 +226,9 @@ export function FormulaFields({ initial, kind, blockAllowed, editing, onClose, o
     const start = area?.selectionStart ?? latex.length;
     const end = area?.selectionEnd ?? latex.length;
     const next = latex.slice(0, start) + text + latex.slice(end);
-    setLatex(next);
     // The caret where the template expects the first value (inside its braces).
-    requestAnimationFrame(() => {
-      if (!source.current) return;
-      source.current.focus();
-      source.current.setSelectionRange(start + caret, start + caret);
-    });
+    caretAt.current = start + caret;
+    setLatex(next);
   };
   const apply = () => {
     setTried(true);

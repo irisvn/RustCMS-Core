@@ -4,7 +4,7 @@
 //!
 //! The application writes a [`VirtualField`] handler (`load`, `validate`,
 //! `save`, `delete`) and declares it with [`Virtual::of`] in
-//! [`Resource::virtual_fields`](crate::Resource::virtual_fields); the form
+//! [`Resource::virtual_fields`]; the form
 //! places it with [`VirtualInput`](crate::VirtualInput). The engine calls the
 //! handler at fixed points of the save pipeline: `validate` after the
 //! `mutate_before_*` hooks, `save` after the record, its links and its rows,
