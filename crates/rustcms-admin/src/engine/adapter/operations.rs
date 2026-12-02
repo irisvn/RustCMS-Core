@@ -215,8 +215,10 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
     }
 
     async fn visible_key(&self, ctx: &Ctx, key: &str) -> AppResult<String> {
-        match self.find(ctx, key).await {
-            Ok(envelope) => Ok(envelope.key),
+        // The checks of a read only: a relation list or link never loads the
+        // parent's virtual fields (ADR 0046).
+        match self.find_key(ctx, key).await {
+            Ok(key) => Ok(key),
             // Denied or hidden: indistinguishable from missing.
             Err(AppError::Forbidden) => Err(AppError::NotFound),
             Err(err) => Err(err),

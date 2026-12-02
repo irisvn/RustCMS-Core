@@ -52,9 +52,9 @@ All notable changes are documented here. The format follows
   browsers draw as it is; `outline` uses the formula's plain text
   (parenthesized where a fraction or a script would read otherwise:
   `1/(2/3)`, `(2/3)^2`, `(x^2)^3`).
-  `\text{…}` refuses invisible format characters (`U+200B`, `U+202E`, …).
-  Copied out of the editor, a formula is its plain text (and `data-latex`,
-  which a paste back into the panel reads). Panel: a
+  `\text{…}` refuses control and invisible format characters (`U+200B`,
+  `U+202E`, …). Copied out of the editor, a formula is its plain text (and
+  `data-latex`, which a paste back into the panel reads). Panel: a
   **Formula** (Σ) button and dialog (palette, LaTeX, errors as typed, live
   preview, inside the text or on its own line), formulas drawn as MathML in
   the editor and on view pages, kept when exported HTML is pasted. Documents
@@ -67,11 +67,14 @@ All notable changes are documented here. The format follows
   (a public field: code building an `Envelope` literal adds
   `unloaded: Vec::new()`); `DynResource` gains `has_virtual_fields`,
   `lock_record` and `find_key` (implementations outside the crate add them);
-  a record's history checks access with `find_key` (no virtual field loaded). `SDK_UI` is 6 (`rustcms make:sdk`,
-  `Requires { ui: 6 }`).
-- Extensions: `SDK_UI` is 5. Bundles built for `ui` 1 to 4 keep working; to
-  use the new widgets, copy the SDK (`rustcms make:sdk`), set
-  `Requires { ui: 5 }` and rebuild.
+  a record's history, relation lists and links check access with `find_key`
+  (no virtual field loaded); `ctx.record(slug, key)` and the data of slots
+  beside records load them. `rustcms::admin::*` also exports `Virtual`,
+  `VirtualField`, `VirtualInput` and `Checker` (a glob import may clash with
+  names of your own). `SDK_UI` is 6 (`rustcms make:sdk`, `Requires { ui: 6 }`).
+- Extensions: `ui` 5 adds the forms' widgets (the SDK is at `ui` 6, above).
+  Bundles built for `ui` 1 to 4 keep working; to use the new widgets, copy
+  the SDK (`rustcms make:sdk`), set `Requires { ui: 6 }` and rebuild.
 - Rich text: `VERSION` is 4; `Node` gains `Math` and `MathBlock`
   (`#[non_exhaustive]` already). Releases before this one show documents with
   formulas read-only in the panel and refuse them in `rich_text::parse`.

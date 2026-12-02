@@ -106,10 +106,12 @@ A live counter from an [event stream](realtime.md):
 
 ## The component
 
-Register with `registerPage`, `registerSlot`, `registerCell` or (from `ui` 3)
-`registerEntry` and the name of the Rust side (`PageView::Script("…")` of a
-page or slot, `.cell("…")` of a column, `CustomEntry::make(field, "…")` of an
-[infolist](infolists.md#custom-entries)). Within each kind (page, slot, cell
+Register with `registerPage`, `registerSlot`, `registerCell`, (from `ui` 3)
+`registerEntry` or (from `ui` 6) `registerField` and the name of the Rust side
+(`PageView::Script("…")` of a page or slot, `.cell("…")` of a column,
+`CustomEntry::make(field, "…")` of an [infolist](infolists.md#custom-entries),
+the `WIDGET` of a [virtual field](virtual-fields.md)). `registerRichTextNode`
+(`ui` 4) draws [application elements](media.md#application-elements). Within each kind (page, slot, cell
 or entry) a name is taken once, by v1 or v2.
 
 **Never call `createRoot`**: the panel renders your component.
@@ -125,8 +127,8 @@ modules. Other React, React DOM and React Query subpaths (`react-dom/client`,
 | `react`, `react/jsx-runtime` | the panel's React |
 | `react-dom` | `createPortal` |
 | `@tanstack/react-query` | `useQuery`, `useMutation`, `useQueryClient`, `useInfiniteQuery` |
-| `@rustcms/admin-sdk` | `registerPage/Slot/Cell/Entry`, the hooks below, the prop types |
-| `@rustcms/admin-sdk/ui` | `Alert`, `Badge`, `Button`, `buttonVariants`, `Card`, `CardContent`, `CardHeader`, `CardTitle`, `Checkbox`, `Switch`, `Dialog`, `Input`, `Label`, `NativeSelect`, `Textarea`, `Page`, `PageHeader`, `Loading`, `ErrorState`, `cn`; and from `ui` 2: `Tabs*`, `DropdownMenu*`, `Tooltip`, `Table*`, `Skeleton`, `Separator`, `CodeBlock`; and from `ui` 3: `Infolist` ([below](#components)) |
+| `@rustcms/admin-sdk` | `registerPage/Slot/Cell/Entry`, `registerRichTextNode` (`ui` 4), `registerField` (`ui` 6), the hooks below, the prop types, `RichDocument` and `MediaItem` |
+| `@rustcms/admin-sdk/ui` | `Alert`, `Badge`, `Button`, `buttonVariants`, `Card`, `CardContent`, `CardHeader`, `CardTitle`, `Checkbox`, `Switch`, `Dialog`, `Input`, `Label`, `NativeSelect`, `Textarea`, `Page`, `PageHeader`, `Loading`, `ErrorState`, `cn`; and from `ui` 2: `Tabs*`, `DropdownMenu*`, `Tooltip`, `Table*`, `Skeleton`, `Separator`, `CodeBlock`; and from `ui` 3: `Infolist` ([below](#components)); and from `ui` 5: `RichEditor`, `RichTextView`, `MediaField`, `MediaPicker`, `MediaThumb`, `useImageViewer`, `useMediaAccess`, `useMediaUpload`, `FormField`, `FieldError`, `RepeaterRow`, `IconButton` ([form widgets](#form-widgets)) |
 | `@rustcms/admin-sdk/host` | `ApiError` (`status`, `code`, `fieldErrors`, `formErrors`, `maybeApplied`), `versions` (`{api, react, reactQuery, ui}`) |
 
 ## Props
@@ -222,7 +224,7 @@ An `Envelope` is `{ key, title?, abilities, data, trashed?, labels? }`.
 
 Lower-level helpers, for your own React Query calls: `adminKey(props, path,
 query)` and `resourceKey(props, slug, …)` (the query keys the hooks use),
-`queryPairs(query)` and `SDK_UI` (the `ui` level the SDK is built for, 2).
+`queryPairs(query)` and `SDK_UI` (the `ui` level the SDK is built for, 6).
 
 ## Toasts
 
@@ -284,6 +286,8 @@ edit: save through your own route, where the server checks what it receives
 
 <<< @/../../../examples/demo/resources/admin/src/demo/react.tsx#widgets [resources/admin/src/demo/react.tsx]
 
+![The demo's Form widgets tab: the posts' content editor, a media field and repeater rows](/img/admin/react-page-widgets.webp)
+
 - **`RichEditor`**: the forms' rich text editor, with its toolbar
   (`toolbar="compact"` as in repeater rows), formulas, image library,
   uploads and paste rules. `value` is a document or `null` (none; erasing
@@ -304,7 +308,8 @@ edit: save through your own route, where the server checks what it receives
   **`useImageViewer(images)`** (`{ open(index), viewer }`) and
   **`useMediaAccess()`** (`{ library, upload }`: hide what the user may not
   use).
-- **`useMediaUpload()`** returns `upload(file, { collection })`, which uploads
+- **`useMediaUpload()`** returns `upload(file, { collection, key })` (`key`:
+  your own idempotency key, default a new UUID), which uploads
   as the forms do: the session's CSRF token, one idempotency key for every
   attempt, at most two at a time among extensions' uploads (each form keeps
   its own count), a 429 sent again after `Retry-After`, and never in another

@@ -43,7 +43,7 @@ fn virtual_fields() -> Vec<Virtual<Self>> {
 fn form() -> Form {
     Form::new().schema(components![
         SelectInput::make("type"),
-        VirtualInput::make("answers"),  // its place; label, rules and widget come from the declaration
+        VirtualInput::make("answers"),  // its place; rules and widget come from the declaration (the label too, unless `.label(..)`)
     ])
 }
 
@@ -54,7 +54,7 @@ impl VirtualField for Answers {
     type Resource = QuestionResource;
     const NAME: &'static str = "answers";
     const WIDGET: &'static str = "rcv/answers";
-    /// Inputs whose change re-checks the stored value (below).
+    /// Fields (columns) whose change re-checks the stored value (below).
     const DEPENDS_ON: &'static [&'static str] = &["type"];
 
     /// The value the form opens with: read from the application's tables, in a
@@ -100,7 +100,7 @@ impl VirtualField for Answers {
   a computed rule's `depends_on`, a computed option, or a form reaction
   triggered by or patching a virtual field (they read and write columns:
   virtual fields stay out of the reactions' `fields`, columns and state);
-  `DEPENDS_ON` naming something that is not an input; an undeclared rich node
+  `DEPENDS_ON` naming something that is not a field of the resource; an undeclared rich node
   or collection; a malformed `WIDGET` name (`vendor/name`).
 
 ### The checker (rich text, media, errors, scope)
@@ -109,13 +109,14 @@ impl VirtualField for Answers {
 
 - `check.error(path, message)`: an error under `answers.<path>`.
 - `check.rich_text(path, value) -> Option<Value>`: the core parser
-  (`AppNodes::parse_for` with the field's `.rich_nodes`): closed schema,
+  (the documents' parser with the field's `.rich_nodes`, then lowered to
+  the version it needs): closed schema,
   bounds, lowest version (ADR 0008/0042/0045); its images join the media
   check; errors under the path. **Rich text in a virtual value must go
   through it**; `validate` puts what it returns (completed, lowest version)
   in the value it returns, which is what `save` stores.
-- `check.media(path, rule, ids)`: media references (`MediaRule`: accepted
-  types, size, count), checked with the record's in `check_references`
+- `check.media(path, &ids, accept, max_size)`: media references (accepted
+  types, size), checked with the record's in `check_references`
   (visibility, types, sizes), counted toward `MAX_MEDIA_PER_WRITE`, errors
   under the path.
 - **Scope of ids.** Ids the value sends back for rows `save` stored (an
@@ -149,7 +150,7 @@ rows:
      that the conditions shown on `written` show while they hid it on
      `stored`: its `load` value (read under the record's lock) is validated.
      If it no longer fits, the write is refused with **one generic error
-     under the field** ("no longer fits; edit it with …"), never its
+     under the field** ("no longer fits this record: edit it"), never its
      sub-path messages (they describe stored data the user may not read).
      Imports run this check too (the row is refused). `required` on a shown
      field means a value that is not `null` (sent, or loaded when newly
@@ -203,7 +204,9 @@ the tables and never wait on each other in a cycle.
 - A `GET` of a record loads within the request's deadline (minus the response
   margin): a hanging `load` leaves its field out instead of failing the page.
   Callers that only need the checks of a read (the record's history,
-  `DynResource::find_key`) load nothing.
+  relation lists and links through `DynResource::visible_key`, and
+  `DynResource::find_key`) load nothing; `ctx.record(slug, key)` and the data
+  of slots beside records load it as a `GET` does.
 
 ### Audit
 
@@ -238,7 +241,8 @@ the tables and never wait on each other in a cycle.
 - `registerField(name, { edit, view? })` (SDK v2, `ui` 6), a registry of its
   own (the v1 `registerWidget` names are separate). `edit` renders in the
   form's tree with `{ id, label, value, onChange, values, errors, disabled,
-  invalid, describedBy, onBusy, mode, record, t, locale }`: `values` are the
+  invalid, describedBy, onBusy, mode, record, richNodes, collection, t,
+  locale }` (on view pages `richNodes` is empty and `collection` absent): `values` are the
   form's current values (it re-renders when they change), `errors` the
   server's messages under the field, by sub-path.
 - The form marks itself changed on `onChange`, sends the value with the rest
@@ -263,7 +267,9 @@ the tables and never wait on each other in a cycle.
   `Virtual::of::<H>()` with the access rules; the form places it with
   `VirtualInput::make(name)` (fields are columns throughout the engine).
 - **View pages declared with an infolist**: `CustomEntry::make(name, "vendor/name")`
-  may name a virtual field; its value comes with the record (`registerEntry`).
+  may name a virtual field; its value comes with the record, drawn by an
+  entry registered under that name (`registerEntry`), else by the field's
+  `view`.
 - `Checker::media(path, ids, accept, max_size)` takes ids and the rule
   directly (the engine's `MediaRule` stays internal).
 - The demo's `categories` carry a virtual field (`highlights`, its own table),

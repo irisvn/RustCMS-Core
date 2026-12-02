@@ -154,7 +154,6 @@ export declare function registerSlot<D, R>(name: string, component: React.Compon
 export declare function registerCell<V, R, P>(name: string, component: React.ComponentType<CellProps<V, R, P>>): void;
 export declare function registerEntry<V, R, P>(name: string, component: React.ComponentType<EntryProps<V, R, P>>): void;
 
-/** `ui` 4: what a rich text node's `view` gets (a copy: changing it changes nothing). */
 /** A rich text document (stored JSON; see the guide's rich text page). */
 export interface RichDocument {
   type: "doc";
@@ -177,6 +176,7 @@ export interface MediaItem {
   collection?: string;
 }
 
+/** `ui` 4: what a rich text node's `view` gets (a copy: changing it changes nothing). */
 export interface RichNodeViewProps<A = Record<string, unknown>> {
   /** The node's name (`app.…`). */
   name: string;

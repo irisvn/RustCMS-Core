@@ -273,7 +273,10 @@ Every write runs in one transaction, in this order:
 6. write (database constraints are mapped to field errors with `ResourceMeta::unique`),
 7. write the links of [belongs-to-many selects](relationships.md#choosing-links-in-the-records-form),
    then `after_relation_change` for each relation whose links changed,
-8. `after_save` hook — an error rolls everything back.
+8. the [virtual fields](virtual-fields.md) of `Resource::virtual_fields()`:
+   each one sent is checked (`validate`, against the record as written) and
+   stored (`save`),
+9. `after_save` hook — an error rolls everything back.
 
 Hooks see foreign keys **before** they are checked: do not trust a
 `belongs_to` value read in `mutate_before_*` (look the record up under your

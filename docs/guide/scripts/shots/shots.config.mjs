@@ -195,6 +195,54 @@ export const SHOTS = [
     },
   },
   { id: 'admin/react-page', site: 'local', path: '/p/react-demo' },
+  // The forms' widgets (ui 5) in an extension's own editor.
+  {
+    id: 'admin/react-page-widgets',
+    site: 'local',
+    path: '/p/react-demo/widgets',
+    element: 'main .demo-widgets',
+    actions: async (page) => {
+      await page.getByRole('textbox', { name: 'Content' }).click()
+      await page.keyboard.type('Answers are checked when the quiz is saved.')
+      await page.getByRole('textbox', { name: 'Text' }).first().fill('Paris')
+      await page.getByRole('textbox', { name: 'Text' }).nth(1).fill('Lyon')
+    },
+  },
+  // admin/virtual-fields.md: a category's highlights (written to the local demo, removed after).
+  {
+    id: 'admin/virtual-fields',
+    site: 'local',
+    path: '/r/categories/records/2/edit',
+    element: '.demo-highlights',
+    actions: async (page) => {
+      await page.evaluate(async () => {
+        const doc = (t) => ({ type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] })
+        const highlights = [
+          { title: 'Weekly releases', text: doc('A short note on every release, with upgrade steps.'), image: null },
+          { title: 'Migration guides', text: doc('Step by step, from the previous version.'), image: null },
+        ]
+        const { csrfToken } = await (await fetch('/admin/api/auth/csrf')).json()
+        const saved = await fetch('/admin/api/resources/categories/records/2', {
+          method: 'PATCH',
+          headers: { 'X-CSRF-Token': csrfToken, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ highlights }),
+        })
+        if (!saved.ok) throw new Error(`saving the sample highlights: ${saved.status} ${await saved.text()}`)
+      })
+      await page.reload()
+      await page.getByRole('textbox', { name: 'Title *' }).first().waitFor()
+    },
+    after: async (page) => {
+      await page.evaluate(async () => {
+        const { csrfToken } = await (await fetch('/admin/api/auth/csrf')).json()
+        await fetch('/admin/api/resources/categories/records/2', {
+          method: 'PATCH',
+          headers: { 'X-CSRF-Token': csrfToken, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ highlights: [] }),
+        })
+      })
+    },
+  },
   // digging-deeper/encryption.md
   { id: 'digging-deeper/encrypted-fields', site: 'local', path: '/r/integrations/records/1/edit' },
   // admin/admin-routes.md, admin/media.md, admin/users-roles.md: the editor role.
@@ -264,13 +312,14 @@ export const SHOTS = [
         const row = (type, a, b) => ({ type: 'tableRow', content: [cell(type, a), cell(type, b)] })
         const content = {
           type: 'doc',
-          version: 3,
+          version: 4,
           content: [
             { type: 'heading', attrs: { level: 2 }, content: [text('Release notes')] },
             p(text('This release brings '), text('faster builds', 'bold'), text(' and a new '), text('import', 'underline'), text(' flow. Save with '),
               { type: 'app.kbd', attrs: { keys: 'Ctrl+S' } }, text('; area in m'), text('2', 'superscript'), text('.')),
             { type: 'table', content: [row('tableHeader', 'Feature', 'Status'), row('tableCell', 'CSV import', 'Ready'), row('tableCell', 'Scheduled posts', 'In review')] },
             { type: 'embed', attrs: { provider: 'youtube', id: 'aqz-KE-bpKQ' } },
+            p(text('Builds take '), { type: 'math', attrs: { latex: '\\frac{3}{4}' } }, text(' of the time they took.')),
             { type: 'callout', attrs: { tone: 'info' }, content: [p(text('Upgrade notes are in the guide.'))] },
           ],
         }
@@ -286,6 +335,19 @@ export const SHOTS = [
       await page.getByRole('textbox', { name: 'Content' }).locator('.demo-kbd').waitFor()
     },
     settle: 1500,
+  },
+  // The formula dialog: palette, LaTeX, live preview.
+  {
+    id: 'admin/rich-text-formula',
+    site: 'local',
+    path: '/r/posts/records/2/edit',
+    element: 'dialog[open]',
+    actions: async (page) => {
+      await page.getByRole('textbox', { name: 'Content' }).click()
+      await page.getByRole('button', { name: 'Formula' }).click()
+      await page.getByRole('dialog', { name: 'Formula' }).getByLabel('Formula (LaTeX)').fill('A = \\frac{1}{2} b h + 2\\frac{1}{4}')
+      await page.getByRole('dialog', { name: 'Formula' }).locator('math mfrac').nth(1).waitFor()
+    },
   },
   // admin/import-export.md
   {

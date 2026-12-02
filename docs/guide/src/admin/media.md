@@ -482,12 +482,12 @@ closed language the server checks on every write:
 | `12`, `3,5`, `3.5`, `1.000.000` | numbers (a `,` or `.` between digits belongs to the number) |
 | `x`, `a` | variables (one ASCII letter each) |
 | `+ - = < > ( ) [ ] / : ; ! % , . \| ?` and `…` `□` | operators, brackets, a blank to fill in |
-| `\times \div \pm \cdot \neq \leq \geq \approx \lt \gt` (or `× ÷ ± · ≠ ≤ ≥ ≈` typed directly) | × ÷ ± · ≠ ≤ ≥ ≈ < > |
+| `\times \div \pm \cdot \neq \leq \geq \approx \lt \gt` (also `\ne \le \ge`; or `× ÷ ± · − ≠ ≤ ≥ ≈ ∘` typed directly) | × ÷ ± · ≠ ≤ ≥ ≈ < > |
 | `\pi`, `\degree` (or `π`, `°`), `90^\circ`, `\%`, `\{ \}` | π, °, a degree as an exponent, %, braces |
 | `\frac{3}{4}`, `\frac34`, `2\frac{1}{3}` | a fraction, a mixed number |
 | `10^{2}`, `x^2`, `a_{1}`, `a_1^2` | exponents and subscripts (one character, or a group in braces) |
 | `\sqrt{16}` | a square root |
-| `5 \text{cm}^2`, `\text{Area} = 12` | plain text: units, words (no command, brace or backslash inside, nor invisible format characters such as `U+200B` or `U+202E`) |
+| `5 \text{cm}^2`, `\text{Area} = 12` | plain text: units, words (no command, brace or backslash inside, nor control or invisible format characters such as `U+200B` or `U+202E`) |
 | `{ … }` | a group |
 
 Anything else is refused: an unknown command (`\left`, `\int`, …), a character
@@ -498,6 +498,8 @@ is (``has an invalid formula (`unknown_command` at character 5)``, code
 `document_formula`). `rich_text::parse_formula` checks a formula alone.
 
 In the panel, **Formula** (Σ) opens a dialog:
+
+![The formula dialog: the palette, the LaTeX, the preview and where to show it](/img/admin/rich-text-formula.webp)
 
 - buttons write each construct (fraction, mixed number, exponent, subscript,
   root, π, the signs, brackets, %, °, a blank, text) with the cursor inside it;
@@ -510,7 +512,12 @@ In the panel, **Formula** (Σ) opens a dialog:
 With a formula selected, the same button (or a double click on it) edits it.
 Formulas are drawn as MathML by the browser: no library, no style attribute, no
 change to the Content Security Policy. Formulas in pasted HTML exported by
-`to_html` are kept.
+`to_html` are kept. A formula copied out of the editor is its plain text
+(below) for other programs, and pasted back into the panel it is the same
+formula again (the copied HTML carries its LaTeX in `data-latex`). A formula
+inside the text keeps no mark (bold, a link): the document cannot hold one on
+it. A formula on its own line dropped or pasted into a callout becomes one
+inside a paragraph (a callout cannot hold one on its own line).
 
 ### Application elements
 
@@ -753,7 +760,7 @@ Other public items of `rustcms::admin::rich_text`:
 | `VERSION`, `OLDEST_VERSION` | the newest (4) and oldest (1) document versions the server reads |
 | `media_ids(&doc)` | the media ids a document references |
 | `upgrade_value(&value)` | rewrites a stored version 1 document as version 2 (only `version` changes; never to version 3 or 4, which older releases cannot read). Never needed to read one |
-| `Formula`, `parse_formula(latex)`, `MathNode`, `FormulaError`, `to_mathml`, `to_plain` | formulas: a checked formula (`latex()`, `to_mathml(block)`, `to_plain()`), the language's parser, its tree and errors (`code`, `at`) |
+| `Formula`, `parse_formula(latex)`, `MathNode`, `FormulaError`, `to_mathml`, `mathml_element`, `to_plain` | formulas: a checked formula (`Formula::new(latex)`, `latex()`, `tree()`, `to_mathml(block)`, `to_plain()`), the language's parser, its tree and errors (`code`, `at`), a node's MathML without the `<math>` wrapper |
 | `RichTextNode`, `Attr`, `AttrKind`, `AppNodes`, `AppNode`, `NodeAttrs` | application elements: declarations, the parsed element and its attributes |
 | `Html` | renders with images and application elements (`to_html_with` is `Html::new(&doc).images(&images).render()`) |
 | `safe_href(href)` | whether a link address is allowed (`http`, `https`, `mailto`) |

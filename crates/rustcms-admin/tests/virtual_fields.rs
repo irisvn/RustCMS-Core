@@ -73,6 +73,8 @@ impl VirtualField for Answers {
         if record.title == "unloadable" {
             return Err(rustcms_core::AppError::internal("cannot load"));
         }
+        // A record whose field must never be loaded (relation lists, the history).
+        assert_ne!(record.title, "never loaded", "a check of a read loaded the virtual field");
         let rows = answer::Entity::find()
             .filter(answer::Column::QuestionId.eq(record.id))
             .order_by_asc(answer::Column::Position)
@@ -905,6 +907,23 @@ db_test!(one_record_carries_its_virtual_fields_lists_do_not, |db: TestDb| async 
     // Lists never load them.
     let page = questions.list(&ctx, &ListQuery::default()).await.unwrap();
     assert!(page.data[0].data.get("answers").is_none());
+});
+
+db_test!(the_checks_of_a_read_load_nothing, |db: TestDb| async move {
+    use sea_orm::{ActiveModelTrait, ActiveValue::Set};
+    let (ctx, questions) = questions(&db).await;
+    let created = questions
+        .create(&ctx, data(json!({"title": "Q", "kind": "multi", "answers": [{"text": "A", "correct": true}]})))
+        .await
+        .unwrap();
+    let id = created.key.parse::<i32>().unwrap();
+    question::ActiveModel { id: Set(id), title: Set("never loaded".into()), ..Default::default() }
+        .update(db.conn())
+        .await
+        .unwrap();
+    // A relation list or link checks the parent as a read does, without its virtual fields.
+    assert_eq!(questions.visible_key(&ctx, &created.key).await.unwrap(), created.key);
+    assert_eq!(questions.find_key(&ctx, &created.key).await.unwrap(), created.key);
 });
 
 db_test!(a_failing_load_leaves_the_field_out_and_says_so, |db: TestDb| async move {

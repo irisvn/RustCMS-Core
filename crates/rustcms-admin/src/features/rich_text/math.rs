@@ -12,7 +12,7 @@
 //! | `\frac{a}{b}` | a fraction (`2\frac{1}{3}` is a mixed number) |
 //! | `a^{b}`, `a^2`, `a_{b}`, `a_1`, `a_{1}^{2}` | superscript, subscript, both |
 //! | `\sqrt{a}` | a square root |
-//! | `\text{cm}` | plain text (no command, brace or backslash inside) |
+//! | `\text{cm}` | plain text (no command, brace or backslash inside, nor control or invisible format characters) |
 //! | `{ … }` | a group |
 //!
 //! Anything else is refused with a code and the character where it went wrong
@@ -106,7 +106,7 @@ pub fn mathml_element(node: &MathNode) -> String {
     out
 }
 
-/// The formula as plain text (`3/4 + 2 1/2`, `10^2`, `√(2)`), for outlines and
+/// The formula as plain text (`3/4+2 1/2`, `(2/3)^2`, `√(2)`), for outlines and
 /// text-only exports.
 pub fn to_plain(node: &MathNode) -> String {
     let mut out = String::new();

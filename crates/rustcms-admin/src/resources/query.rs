@@ -145,7 +145,8 @@ pub struct Envelope {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub counts: BTreeMap<String, u64>,
     /// Virtual fields (ADR 0046) the user may read whose value could not be
-    /// loaded (an error, or the time a response after a write has): absent
+    /// loaded (an error, or out of time: the request's deadline on a read,
+    /// what is left of the response's budget after a write): absent
     /// from `data`; a client never sends a field it did not load.
     #[cfg_attr(feature = "ts", ts(as = "Option<Vec<String>>", optional))]
     #[serde(skip_serializing_if = "Vec::is_empty")]
