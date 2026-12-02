@@ -636,7 +636,7 @@ export const SHOTS = [
     path: '/r/categories/records/1',
     element: 'main div.rounded-xl:has(dt:text-is("Its posts"))',
   },
-  // examples/lms (enrollment progress and a withdrawal set up for the shots; lessons moved).
+  // examples/lms (enrollment progress and a withdrawal set up for the shots).
   { id: 'admin/slot', site: 'lms', path: '/r/courses/records/1', waitFor: 'text=Average progress' },
   { id: 'admin/custom-cell', site: 'lms', path: '/r/enrollments', settle: 1000 },
   { id: 'admin/theme-sign-in', site: 'lms', path: '/login', signedOut: true, waitFor: 'form' },
@@ -703,6 +703,20 @@ export const SHOTS = [
     site: 'lms',
     path: '/system/audit',
     actions: async (page) => {
+      // Entries to show: lessons moved up and one renamed (a fresh database has none).
+      await page.evaluate(async () => {
+        const { csrfToken } = await (await fetch('/admin/api/auth/csrf')).json()
+        const headers = { 'X-CSRF-Token': csrfToken, 'Content-Type': 'application/json' }
+        for (const key of ['2', '3']) {
+          await fetch('/admin/api/resources/lessons/actions/move_up', {
+            method: 'POST',
+            headers: { ...headers, 'Idempotency-Key': crypto.randomUUID() },
+            body: JSON.stringify({ keys: [key], data: {} }),
+          })
+        }
+        await fetch('/admin/api/resources/lessons/records/3', { method: 'PATCH', headers, body: JSON.stringify({ title: 'Lesson 3 (revised)' }) })
+      })
+      await page.reload()
       await page.getByLabel('Subject type').fill('lessons')
       await page.getByRole('button', { name: /^Filter$/ }).click()
       await page.getByRole('main').getByText('Action move_up').first().waitFor()
@@ -713,6 +727,8 @@ export const SHOTS = [
     id: 'digging-deeper/audit-history',
     site: 'lms',
     path: '/r/lessons/records/3',
+    // The whole page: the lesson's quiz section sits above the history.
+    fullPage: true,
     actions: async (page) => {
       await page.getByRole('button', { name: 'Show history' }).click()
       await page.getByRole('main').getByText('Updated').first().click()
