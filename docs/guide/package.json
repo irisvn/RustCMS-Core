@@ -7,8 +7,9 @@
     "check-deps": "node scripts/check-deps-age.mjs",
     "check-snippets": "node scripts/check-snippets.mjs",
     "check-site": "node scripts/check-site.mjs",
+    "markdown": "node scripts/markdown.mjs",
     "dev": "vitepress dev",
-    "build": "node scripts/check-snippets.mjs && vitepress build && node scripts/check-site.mjs",
+    "build": "node scripts/check-snippets.mjs && vitepress build && node scripts/markdown.mjs && node scripts/check-site.mjs && node scripts/check-kit.mjs",
     "preview": "vitepress preview"
   },
   "devDependencies": {

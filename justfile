@@ -107,16 +107,19 @@ docs-prefixes:
 docs-links:
     cd docs/guide && node scripts/check-links.mjs
 
-# Generated files are up to date (CLI docs, TypeScript types, built admin assets).
+# Generated files are up to date (CLI docs, TypeScript types, built admin assets,
+# the examples' kit for AI agents).
 generated:
     cargo run -q -p rustcms-cli -- docs:cli > docs/guide/src/reference/cli.md
+    cd examples/demo && cargo run -q -p rustcms-cli -- agents
+    cd examples/lms && cargo run -q -p rustcms-cli -- agents
     UPDATE_TYPES=1 cargo test -q -p rustcms-admin --features ts --test typescript
     cd admin-ui && npm run build
     diff -r admin-ui/sdk crates/rustcms-cli/templates/sdk
     diff -r admin-ui/sdk examples/demo/resources/admin/sdk
     cd examples/demo/resources/admin && npm ci --no-audit --no-fund && npm run build
     test -z "$(git status --porcelain -- examples/demo/resources/admin)"
-    test -z "$(git status --porcelain -- docs/guide/src/reference/cli.md admin-ui/src/api/types.gen.ts crates/rustcms-admin/assets fixtures)"
+    test -z "$(git status --porcelain -- docs/guide/src/reference/cli.md admin-ui/src/api/types.gen.ts crates/rustcms-admin/assets fixtures examples/demo/AGENTS.md examples/demo/CLAUDE.md examples/demo/.claude examples/demo/.rustcms examples/lms/AGENTS.md examples/lms/CLAUDE.md examples/lms/.claude examples/lms/.rustcms)"
 
 # Admin SPA: install dependencies (Node 20+).
 admin-install:

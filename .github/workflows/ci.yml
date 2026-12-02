@@ -214,11 +214,13 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: admin-ui/package-lock.json }
       - run: cargo run -q -p rustcms-cli -- docs:cli > docs/guide/src/reference/cli.md
+      # The examples' kit for AI agents (AGENTS.md, CLAUDE.md, .claude/skills).
+      - run: (cd examples/demo && cargo run -q -p rustcms-cli -- agents) && (cd examples/lms && cargo run -q -p rustcms-cli -- agents)
       - run: UPDATE_TYPES=1 cargo test -q -p rustcms-admin --features ts --test typescript
       - run: npm ci && npm run build
         working-directory: admin-ui
       # Untracked files count too (a new hashed asset not committed).
-      - run: test -z "$(git status --porcelain -- docs/guide/src/reference/cli.md admin-ui/src/api/types.gen.ts crates/rustcms-admin/assets fixtures)" || (git status --porcelain; exit 1)
+      - run: test -z "$(git status --porcelain -- docs/guide/src/reference/cli.md admin-ui/src/api/types.gen.ts crates/rustcms-admin/assets fixtures examples/demo/AGENTS.md examples/demo/CLAUDE.md examples/demo/.claude examples/demo/.rustcms examples/lms/AGENTS.md examples/lms/CLAUDE.md examples/lms/.claude examples/lms/.rustcms)" || (git status --porcelain; exit 1)
       # Published crates embed the built panel, never the placeholder.
       - run: cargo package -p rustcms-admin --list --allow-dirty | grep -q '^assets/index.html$'
 

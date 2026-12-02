@@ -21,6 +21,16 @@ fn generated_app_builds_and_passes_its_tests() {
     rustcms(tmp.path()).args(["new", "blog", "--rustcms-path"]).arg(repo).assert().success();
     let app = tmp.path().join("blog");
 
+    // The kit for AI agents is there, for the guide of main (a local checkout),
+    // and `rustcms agents` finds nothing to change (its lockfile says the same).
+    for file in ["AGENTS.md", "CLAUDE.md", ".claude/skills/rustcms-resource/SKILL.md", ".rustcms/agents.json"] {
+        assert!(app.join(file).is_file(), "{file}");
+    }
+    assert!(std::fs::read_to_string(app.join("AGENTS.md")).unwrap().contains("/RustCMS/dev/"));
+    let agents = rustcms(&app).arg("agents").assert().success();
+    let out = String::from_utf8_lossy(&agents.get_output().stdout).into_owned();
+    assert!(!out.contains("wrote "), "{out}");
+
     rustcms(&app).args(["make:model", "BlogPost", "-m"]).assert().success();
     rustcms(&app.join("src")).args(["make:migration", "add_slug_to_blog_posts"]).assert().success();
     // The blank migration is a `todo!()` for the developer; replace it so the app migrates.

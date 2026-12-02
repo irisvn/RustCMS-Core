@@ -118,7 +118,8 @@ runs can overlap) and `redis` (feature `redis`). Directories:
 (`make:resource`, `make:policy`), `api` (`make:api`), `react` (the SDK and the
 `resources/admin` setup: `make:page --react`, `make:sdk`), `upgrade`,
 `release` (releases on irisvn/RustCMS, ADR 0025), `self_update`, `doctor`,
-`guide` (`rustcms docs`), `docs` (`docs:cli`).
+`guide` (`rustcms docs`), `docs` (`docs:cli`), `agents` (the kit for AI agents
+in applications and `rustcms agents`, ADR 0047; templates in `templates/agents`).
 
 ### rustcms-testing
 

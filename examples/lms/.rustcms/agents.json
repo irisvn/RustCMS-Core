@@ -1,0 +1,12 @@
+{
+  "version": "0.15.0",
+  "files": {
+    ".claude/skills/rustcms-api/SKILL.md": "0d7c561897f833a83e434ffd557cd91564fdde28ec031057cc4d28237a79d64b",
+    ".claude/skills/rustcms-database/SKILL.md": "5acd538720e0ec87b75a047c9aff7734801f354dd9f07ca2a6c1945df665719d",
+    ".claude/skills/rustcms-extension/SKILL.md": "3ee37562a5e138937efe6e6bb9f86c80eb29824756ee80169831f6d66badf702",
+    ".claude/skills/rustcms-jobs/SKILL.md": "e683f1ec80bf16c9be7ebcc040a8d896e1b1bf6b6274fe4d0c5436645b82b2cb",
+    ".claude/skills/rustcms-resource/SKILL.md": "ece192150bc3f4fa19596205f295867c3f91c7c13b5207c49c18fd85ad6d81ed",
+    ".claude/skills/rustcms-upgrade/SKILL.md": "2eaae5ebeffcfe7ee29261785af5cc9eaf1a08b08f049cda5ace99b2e2583f8f",
+    "AGENTS.md": "9aa6b1844ad74006cf8649a7f251fc6e47c6db7784d02facff6bbcaeecfc694d"
+  }
+}

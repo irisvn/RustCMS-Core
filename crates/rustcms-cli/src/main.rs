@@ -1,6 +1,7 @@
 //! `rustcms`: create applications, generate code, and forward runtime commands
 //! (`serve`, `migrate`, …) to the application in the current directory.
 
+mod agents;
 mod api;
 mod docs;
 mod doctor;
@@ -151,6 +152,15 @@ enum Command {
         /// Widget name, `vendor/name`, e.g. `acme/color`
         name: String,
     },
+    /// Write or refresh the kit for AI agents: AGENTS.md, CLAUDE.md, .claude/skills (edited files are kept)
+    Agents {
+        /// Show what would change without writing it
+        #[arg(long)]
+        dry_run: bool,
+        /// Replace kit files you edited (the changes are printed first)
+        #[arg(long)]
+        force: bool,
+    },
     /// Check that this machine can build an application
     Doctor,
     /// Move the application to this command's RustCMS version (Cargo.toml and Cargo.lock)
@@ -228,6 +238,9 @@ fn main() -> ExitCode {
             Ok(std::process::ExitCode::SUCCESS)
         }),
         Command::MakeWidget { name } => app().and_then(|p| generate::make_widget(&p, &name)),
+        Command::Agents { dry_run, force } => {
+            project::Project::find().and_then(|p| agents::run(&p, &agents::Options { dry_run, force }))
+        }
         Command::Doctor => doctor::run(),
         Command::Upgrade { dry_run, force } => {
             project::Project::find().and_then(|p| upgrade::run(&p, &upgrade::Options { dry_run, force }))
