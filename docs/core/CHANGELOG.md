@@ -6,6 +6,12 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+- `pin-project-lite` 0.2.17 → 0.2.19: every earlier version was yanked for a
+  soundness bug (a `Drop` that breaks the pin drop guarantee was accepted).
+  0.2.19 is younger than two weeks: exception approved by the owner
+  (2026-12-02, flagged by the `security` CI job).
+
 ### Changed
 - CI and releases (docs/core/guides/releasing.md): a CI run that passed every
   code job records the code's fingerprint; a later run of the same code (a
