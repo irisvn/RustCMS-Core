@@ -8,6 +8,11 @@ All notable changes are documented here. The format follows
 
 ## [0.15.0] — 2026-12-02
 
+### Fixed
+- Mail: a send that would wait a whole minute for the rate limit is refused at
+  once (`smtp_throttled`), as documented, instead of sometimes being sent a
+  minute late; its test runs on paused time (it failed on slow runners).
+
 ### Added
 - Virtual fields (ADR 0046, vocabulary 28, SDK `ui` 6): a field of a record's
   form without a column, drawn by an extension (`registerField`, with the

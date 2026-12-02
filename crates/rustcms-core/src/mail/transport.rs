@@ -358,7 +358,8 @@ impl Limiter {
                 *guard = (tokens, now);
                 Duration::from_secs_f64((1.0 - tokens) * 60.0 / self.per_minute)
             };
-            if started.elapsed() + wait > MAX_WAIT {
+            // A whole minute or more is refused at once (never sent a minute late).
+            if started.elapsed() + wait >= MAX_WAIT {
                 return Err(MailError::THROTTLED);
             }
             tokio::time::sleep(wait).await;
@@ -370,7 +371,9 @@ impl Limiter {
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    // Paused time: the waits are exact, never a few microseconds short of a
+    // minute because the machine was slow between two calls.
+    #[tokio::test(start_paused = true)]
     async fn the_rate_limit_waits_then_refuses() {
         // 60 a minute: the 61st waits about a second.
         let limiter = Limiter::new(60);
