@@ -5,9 +5,8 @@
 #
 # An artifact's name is not trusted: a run counts only when it is a CI run of
 # this repository (never a fork), its job `passed` succeeded, and the commit
-# it ran on has that very
-# fingerprint, so the workflow that wrote the record is the one of the code it
-# vouches for. Needs GH_TOKEN (actions: read), GITHUB_REPOSITORY and a clone
+# it ran on has that very fingerprint, so the workflow that wrote the record
+# is the one of the code it vouches for. Needs GH_TOKEN (actions: read), GITHUB_REPOSITORY and a clone
 # of the repository that can fetch the run's commit.
 #
 #   sh scripts/ci-passed.sh FINGERPRINT
