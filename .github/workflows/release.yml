@@ -125,7 +125,8 @@ jobs:
 
   # macOS runners can wait long or be cancelled for capacity: this build is
   # attached to the published release afterwards (job `attach`); re-run the
-  # failed jobs if it did not make it.
+  # failed jobs if it did not make it. Until it ends, this run holds the
+  # `release` group: a newer tag's release waits.
   macos:
     needs: [verify, token]
     runs-on: macos-latest
@@ -153,8 +154,9 @@ jobs:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       # Archives and guide apart: nothing in the built guide can stand in for an archive.
+      # The Linux builds only: the macOS one may already be there (job `attach`).
       - uses: actions/download-artifact@v4
-        with: { pattern: "asset-*", path: "${{ runner.temp }}/artifacts" }
+        with: { pattern: "asset-*-linux-musl", path: "${{ runner.temp }}/artifacts" }
       - uses: actions/download-artifact@v4
         with: { name: site, path: "${{ runner.temp }}/site" }
       - name: Assets, checksums, manifest and notes
@@ -280,7 +282,7 @@ jobs:
 
   # The macOS build joins the published release: its archive first, then
   # SHA256SUMS and manifest.json with its entry. Until then, installing on
-  # macOS fails with "SHA256SUMS has no single entry" (retry a few minutes later).
+  # macOS fails to download the archive (retry a few minutes later).
   attach:
     needs: [publish, macos]
     runs-on: ubuntu-latest

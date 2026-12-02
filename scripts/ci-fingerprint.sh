@@ -12,7 +12,8 @@
 # A new test that reads a file under docs/ adds it here.
 set -eu
 
-git ls-tree -r --full-tree "${1:-HEAD}" | awk -F '\t' '
+tree=$(git ls-tree -r --full-tree "${1:-HEAD}")
+printf '%s\n' "$tree" | awk -F '\t' '
   $2 == "docs/guide/src/reference/cli.md" || $2 == "docs/guide/src/reference/error-codes.md" { print; next }
   $2 ~ /^docs\// || $2 ~ /^[^\/]+\.md$/ { next }
   { print }
