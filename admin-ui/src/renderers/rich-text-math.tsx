@@ -10,7 +10,7 @@ import type * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Label, Textarea } from "@/components/ui/input";
 import { useT } from "@/i18n";
-import { type FormulaErrorCode, type MathNode, checkFormula } from "@/lib/math";
+import { type FormulaErrorCode, type MathNode, checkFormula, plainOf } from "@/lib/math";
 import { Wrapper } from "./rich-text-app";
 
 export const FORMULA_NODES = ["math", "mathBlock"] as const;
@@ -61,6 +61,12 @@ function latexOf(el: HTMLElement): string | false {
   return latex !== null && "tree" in checkFormula(latex) ? latex : false;
 }
 
+/** A formula as plain text (`x^2`), its LaTeX when it does not parse. */
+function formulaText(latex: string): string {
+  const checked = checkFormula(latex);
+  return "tree" in checked ? plainOf(checked.tree) : latex;
+}
+
 /** The TipTap nodes of formulas; `onEdit(position)` opens the dialog for the formula at `position`. */
 export function formulaExtensions(onEdit: (position: number) => void) {
   return FORMULA_NODES.map((name) => {
@@ -90,8 +96,13 @@ export function formulaExtensions(onEdit: (position: number) => void) {
           },
         ];
       },
+      // Copied out of the editor: the formula as text (`x^2`), so a plain-text
+      // paste or another editor keeps it; pasted back here, `data-latex` rebuilds it.
       renderHTML({ node }) {
-        return [tag, { "data-formula": "", "data-latex": String(node.attrs.latex) }];
+        return [tag, { "data-formula": "", "data-latex": String(node.attrs.latex) }, formulaText(String(node.attrs.latex))];
+      },
+      renderText({ node }) {
+        return formulaText(String(node.attrs.latex));
       },
       addProseMirrorPlugins() {
         // Documents keep no mark on a formula: bold or a link over a selection

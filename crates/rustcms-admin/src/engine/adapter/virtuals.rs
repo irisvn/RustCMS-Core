@@ -136,7 +136,9 @@ impl<R: Resource> ResourceAdapter<R> {
             }
             let mut check = Checker::new(v.name, nodes.clone(), &v.rich_nodes);
             v.handler.validate(ctx, txn, value, written, Some(model), &mut check).await?;
-            if check.has_errors() {
+            let (found, refs) = check.finish();
+            // Its files too: of a type and size the record's rules still accept.
+            if !found.is_empty() || !crate::media::stored_media_misfits(txn, &refs).await?.is_empty() {
                 errors.add(v.name, STALE);
             }
         }

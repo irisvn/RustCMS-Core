@@ -180,6 +180,30 @@ describe("the editor", () => {
     expect(editor.getJSON().content?.[0]?.content?.[1]?.marks).toBeUndefined();
   });
 
+  it("copies formulas as their text, and takes them back from the panel's own HTML", async () => {
+    let emitted = "";
+    const value = JSON.stringify(doc(4, para(text("a "), math("x^2"), text(" b")), block("\\frac{1}{2}"), para(text("c"))));
+    render(
+      <Providers>
+        <RichEditorWidget id="body" label="Body" value={value} onChange={(v) => (emitted = v)} invalid={false} nullable />
+      </Providers>,
+    );
+    const box = await screen.findByRole("textbox", { name: "Body" });
+    const editor = (box as unknown as { editor: Editor }).editor;
+    // Plain text (a plain-text paste, another application): the formulas' text.
+    expect(editor.getText()).toBe("a x^2 b\n\n1/2\n\nc");
+    // HTML: the text inside, the LaTeX in `data-latex`.
+    const html = editor.getHTML();
+    expect(html).toContain('data-latex="x^2"');
+    expect(html).toContain(">x^2</span>");
+    // Back into the editor: the same formulas.
+    const before = editor.getJSON();
+    editor.commands.setContent("<p>x</p>", { emitUpdate: true });
+    editor.commands.setContent(html, { emitUpdate: true });
+    expect(editor.getJSON()).toEqual(before);
+    await waitFor(() => expect(JSON.parse(emitted)).toEqual(JSON.parse(value)));
+  });
+
   it("keeps formulas of exported HTML when pasted, an invalid one as its text", async () => {
     let emitted = "";
     render(

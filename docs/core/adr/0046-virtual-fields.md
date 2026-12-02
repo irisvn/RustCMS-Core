@@ -284,7 +284,11 @@ the tables and never wait on each other in a cycle.
   the request deadline and the history route only checks access
   (`find_key`); `values` leave out secrets, passwords and write-only inputs
   inside repeater rows too; `useMediaUpload` never sends a file in another
-  session epoch than the one it was asked in. Kept as decided, now stated in
+  session epoch than the one it was asked in. A stored value re-checked
+  after a `DEPENDS_ON` change has its files' type and size checked against
+  the rules `validate` gives now (read without locks; existence and
+  visibility were checked when it was saved); a finished upload reports
+  through the media input's latest `onChange`. Kept as decided, now stated in
   the guide: a user who may change a `DEPENDS_ON` input but not the field is
   not held to the re-check (they could not fix it); applications give such
   inputs the field's rule or check in `mutate_before_update`.

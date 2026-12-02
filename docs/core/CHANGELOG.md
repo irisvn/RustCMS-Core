@@ -18,8 +18,8 @@ All notable changes are documented here. The format follows
   written, against the record as written, column defaults included; rich
   text and media through `Checker`), `save` (right after, before the media
   check and `after_save`, one transaction) and `delete` (every deletion for good). A dependency changed
-  without the field re-checks the stored value (new code
-  `virtual_field_stale`). One record's reads and the response after a save
+  without the field re-checks the stored value, its files' type and size
+  included (new code `virtual_field_stale`). One record's reads and the response after a save
   load it, within the request's deadline (`Envelope::unloaded` when it fails
   or runs out of time); audit logs a digest keyed for this use only when it
   changes (also when its value before could not be loaded). The extension's
@@ -52,7 +52,9 @@ All notable changes are documented here. The format follows
   browsers draw as it is; `outline` uses the formula's plain text
   (parenthesized where a fraction or a script would read otherwise:
   `1/(2/3)`, `(2/3)^2`, `(x^2)^3`).
-  `\text{…}` refuses invisible format characters (`U+200B`, `U+202E`, …). Panel: a
+  `\text{…}` refuses invisible format characters (`U+200B`, `U+202E`, …).
+  Copied out of the editor, a formula is its plain text (and `data-latex`,
+  which a paste back into the panel reads). Panel: a
   **Formula** (Σ) button and dialog (palette, LaTeX, errors as typed, live
   preview, inside the text or on its own line), formulas drawn as MathML in
   the editor and on view pages, kept when exported HTML is pasted. Documents
