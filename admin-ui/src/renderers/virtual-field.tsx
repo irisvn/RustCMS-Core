@@ -22,24 +22,39 @@ export const FormInputsContext = createContext<InputSchema[] | null>(null);
 const unshared = (i: InputSchema) =>
   i.type === "virtual" || i.type === "secret" || i.type === "secret_map" || isResourceSecret(i) || i.mode === "password" || !!i.writeOnly;
 
-/** The names of a repeater's unshared inputs, at any depth: its rows, its new rows, nested repeaters. */
-function unsharedInside(input: InputSchema, out = new Set<string>()): Set<string> {
-  const spec = input.repeater;
-  if (!spec) return out;
-  for (const child of inputsOf([...spec.components, ...(spec.createComponents ?? [])])) {
-    if (unshared(child)) out.add(child.name);
-    unsharedInside(child, out);
+/** A row's wire value without its unshared inputs, each input by its own schema. */
+function cleanRow(inputs: InputSchema[], row: unknown): unknown {
+  if (!row || typeof row !== "object" || Array.isArray(row)) return row;
+  const out: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(row)) {
+    const input = inputs.find((i) => i.name === name);
+    if (input && unshared(input)) continue;
+    out[name] = input ? cleaned(input, value) : value;
   }
   return out;
 }
 
-/** `value` without the keys `names`, at any depth (a repeater's rows, as the wire carries them). */
-function without(value: unknown, names: Set<string>): unknown {
-  if (Array.isArray(value)) return value.map((v) => without(v, names));
-  if (value && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).filter(([k]) => !names.has(k)).map(([k, v]) => [k, without(v, names)]));
-  }
-  return value;
+/**
+ * An input's wire value without what its rows hold unshared, following the
+ * schema: a JSON repeater's rows with its inputs; a relationship repeater's
+ * change (`create` rows with the child's create inputs, `update` rows with
+ * its edit inputs); nested repeaters the same way.
+ */
+export function cleaned(input: InputSchema, value: unknown): unknown {
+  const spec = input.repeater;
+  if (!spec) return value;
+  const rows = inputsOf(spec.components);
+  if (!spec.relationship) return Array.isArray(value) ? value.map((row) => cleanRow(rows, row)) : value;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const created = inputsOf(spec.createComponents ?? spec.components);
+  const change = { ...(value as Record<string, unknown>) };
+  const data = (list: unknown, inputs: InputSchema[]) =>
+    Array.isArray(list)
+      ? list.map((r) => (r && typeof r === "object" && "data" in r ? { ...r, data: cleanRow(inputs, (r as { data: unknown }).data) } : r))
+      : list;
+  if ("create" in change) change.create = data(change.create, created);
+  if ("update" in change) change.update = data(change.update, rows);
+  return change;
 }
 
 /** The form's values an extension may read: never a secret, a password or a write-only value, nor inside rows. */
@@ -47,8 +62,7 @@ export function sharedValues(inputs: InputSchema[], all: FormValues): WireValues
   const shared = inputs.filter((i) => !unshared(i));
   const values = wireValues(shared, all);
   for (const input of shared) {
-    const names = unsharedInside(input);
-    if (names.size > 0 && input.name in values) values[input.name] = without(values[input.name], names) as WireValues[string];
+    if (input.repeater && input.name in values) values[input.name] = cleaned(input, values[input.name]);
   }
   return values;
 }

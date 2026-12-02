@@ -264,21 +264,24 @@ export function mathmlOf(node: MathNode): string {
   }
 }
 
-// More than one item, or a fraction: in parentheses where precedence would be lost (`1/(2/3)`, `(2/3)^2`).
-const compound = (node: MathNode): boolean =>
-  node.kind === "row" ? (node.items.length === 1 ? compound(node.items[0]!) : node.items.length > 1) : node.kind === "fraction";
+// More than one item, or a fraction (and, around or inside scripts, a scripted part): in parentheses
+// where precedence would be lost (`1/(2/3)`, `(2/3)^2`, `(x^2)^3`, `x^(2^3)`). As the server's `compound`.
+const compound = (node: MathNode, scripts: boolean): boolean =>
+  node.kind === "row"
+    ? (node.items.length === 1 ? compound(node.items[0]!, scripts) : node.items.length > 1)
+    : node.kind === "fraction" || (scripts && node.kind === "scripts");
 
 /** The formula as plain text (`3/4 + 2 1/2` → `3/4+2 1/2`), as the server writes it. */
 export function plainOf(node: MathNode): string {
-  const wrapped = (n: MathNode) => (compound(n) ? `(${plain(n)})` : plain(n));
+  const wrapped = (n: MathNode, scripts: boolean) => (compound(n, scripts) ? `(${plain(n)})` : plain(n));
   const plain = (n: MathNode): string => {
     switch (n.kind) {
       case "number": case "identifier": case "operator": case "text": return n.text;
       case "row": return n.items.map((item, i) =>
         (i > 0 && item.kind === "fraction" && n.items[i - 1]?.kind === "number" ? " " : "") + plain(item)).join("");
-      case "fraction": return `${wrapped(n.over)}/${wrapped(n.under)}`;
+      case "fraction": return `${wrapped(n.over, false)}/${wrapped(n.under, false)}`;
       case "sqrt": return `√(${plain(n.inner)})`;
-      case "scripts": return wrapped(n.base) + (n.sub ? `_${wrapped(n.sub)}` : "") + (n.sup ? `^${wrapped(n.sup)}` : "");
+      case "scripts": return wrapped(n.base, true) + (n.sub ? `_${wrapped(n.sub, true)}` : "") + (n.sup ? `^${wrapped(n.sup, true)}` : "");
     }
   };
   return trimSpace(plain(node));

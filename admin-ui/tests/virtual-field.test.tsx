@@ -7,7 +7,7 @@ import { type UseFormReturn, useForm } from "react-hook-form";
 import type { InputSchema } from "@/api/types";
 import { registerField, reactField, resetWidgets } from "@/lib/widgets";
 import { Components } from "@/renderers/form";
-import { FieldEntry, sharedValues } from "@/renderers/virtual-field";
+import { FieldEntry, cleaned, sharedValues } from "@/renderers/virtual-field";
 import { t } from "@/i18n";
 import { type FormValues, defaultValues, fromFormValue, payloadOf, toFormValue } from "@/schema/form";
 
@@ -201,6 +201,34 @@ describe("the values a field reads", () => {
     const shared = sharedValues(all, values);
     expect(shared).toEqual({ title: "T", rows: [{ label: "a", codes: [{ code: "c" }] }] });
     expect(JSON.stringify(shared)).not.toMatch(/hunter2|1234|"s"/);
+  });
+
+  it("follow each row's own inputs: a public value is kept beside a private one of the same name", () => {
+    const credentials = repeater("credentials", [text("code", { writeOnly: true })]);
+    const rows = repeater("rows", [text("code"), credentials]);
+    expect(cleaned(rows, [{ code: "public", credentials: [{ code: "private" }] }]))
+      .toEqual([{ code: "public", credentials: [{}] }]);
+  });
+
+  it("clean a relationship repeater's change: new rows by the create inputs, stored rows by the edit inputs", () => {
+    const children = {
+      ...repeater("children", [text("name"), text("password", { mode: "password" })]),
+      repeater: {
+        relationship: true,
+        components: [text("name"), text("password", { mode: "password" })],
+        createComponents: [text("name"), text("pin", { writeOnly: true })],
+      },
+    } as unknown as InputSchema;
+    const change = {
+      create: [{ ref: "r1", data: { name: "new", pin: "0000" } }],
+      update: [{ key: "7", data: { name: "old", password: "hunter2" } }],
+      delete: ["8"],
+    };
+    expect(cleaned(children, change)).toEqual({
+      create: [{ ref: "r1", data: { name: "new" } }],
+      update: [{ key: "7", data: { name: "old" } }],
+      delete: ["8"],
+    });
   });
 });
 

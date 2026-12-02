@@ -25,6 +25,8 @@ const KBD: RichNodeSchema = { name: "app.kbd", label: "Shortcut", inline: true, 
 
 let uploads = 0;
 let busyFirst = false;
+/** An upload's answer waits for this. */
+let hold: Promise<void> = Promise.resolve();
 const server = setupServer(
   http.get("*/admin/api/auth/csrf", () => HttpResponse.json({ csrfToken: "t", userId: "1" })),
   http.get("*/admin/api/panel", () => HttpResponse.json({
@@ -50,6 +52,7 @@ const server = setupServer(
     });
   }),
   http.post("*/admin/api/media", async () => {
+    await hold;
     uploads++;
     if (busyFirst && uploads === 1) return HttpResponse.json({ message: "busy", code: "too_many_requests" }, { status: 429, headers: { "Retry-After": "1" } });
     return HttpResponse.json({ data: { id: ID, name: "a.png", mime: "image/png", size: 3, inline: true } }, { status: 201 });
@@ -135,6 +138,29 @@ describe("MediaField", () => {
     await waitFor(() => expect(changes.at(-1)).toBe(ID));
     await userEvent.click(await screen.findByRole("button", { name: /Remove/ }));
     expect(changes.at(-1)).toBeNull();
+  });
+
+  it("reports a finished upload through the latest callback, keeping edits made meanwhile", async () => {
+    let release = () => {};
+    hold = new Promise((resolve) => { release = resolve; });
+    function Host() {
+      const [row, setRow] = useState<{ title: string; image: string | null }>({ title: "a", image: null });
+      // A callback closing over the whole value, as an extension's row editor writes it.
+      return (
+        <>
+          <input aria-label="Title" value={row.title} onChange={(e) => setRow({ ...row, title: e.target.value })} />
+          <MediaField id="image" label="Image" value={row.image} onChange={(image) => setRow({ ...row, image: image as string | null })} />
+          <output>{`${row.title}|${row.image ?? ""}`}</output>
+        </>
+      );
+    }
+    const { container } = render(<Providers><Host /></Providers>);
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(input, new File(["png"], "a.png", { type: "image/png" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "bc");
+    release();
+    await waitFor(() => expect(container.querySelector("output")?.textContent).toBe(`abc|${ID}`));
+    hold = Promise.resolve();
   });
 
   it("uploads from an extension's own code, sent again after a 429", async () => {
