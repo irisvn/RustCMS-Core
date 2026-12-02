@@ -35,7 +35,8 @@ All notable changes are documented here. The format follows
   and `RichTextView`; `MediaField`, `MediaPicker`, `MediaThumb`,
   `useImageViewer`, `useMediaAccess` and `useMediaUpload()` (CSRF, idempotency
   key, two at a time, 429 sent again, never in another session than the one
-  it was asked in); `FormField`, `FieldError`,
+  it was asked in); a finished upload reports through the latest `onChange`
+  (edits made meanwhile are kept); `FormField`, `FieldError`,
   `RepeaterRow`, `IconButton`; `Dialog` gains `footer` and `size`. The SDK
   adds the `RichDocument` and `MediaItem` types. The forms' fields and
   repeater rows use the same parts. Demo: the React page's *Form widgets*
@@ -49,7 +50,8 @@ All notable changes are documented here. The format follows
   each. `to_html` writes MathML (`<math display="inline|block"
   displaystyle="true">` with the LaTeX in a TeX annotation, no style) that
   browsers draw as it is; `outline` uses the formula's plain text
-  (parenthesized where a fraction would read otherwise: `1/(2/3)`, `(2/3)^2`).
+  (parenthesized where a fraction or a script would read otherwise:
+  `1/(2/3)`, `(2/3)^2`, `(x^2)^3`).
   `\text{…}` refuses invisible format characters (`U+200B`, `U+202E`, …). Panel: a
   **Formula** (Σ) button and dialog (palette, LaTeX, errors as typed, live
   preview, inside the text or on its own line), formulas drawn as MathML in

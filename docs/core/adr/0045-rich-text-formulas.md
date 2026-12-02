@@ -90,7 +90,8 @@ position) runs in Rust and Vitest and keeps them identical.
 - `outline` and heading ids use `Formula::to_plain` (`2\frac{1}{3}` →
   `2 1/3`); a part of several items, or a fraction, is put in parentheses
   where the meaning would change (`\frac{1}{\frac{2}{3}}` → `1/(2/3)`,
-  `\frac{2}{3}^2` → `(2/3)^2`).
+  `\frac{2}{3}^2` → `(2/3)^2`), as is a scripted part around or inside
+  scripts (`{x^2}^3` → `(x^2)^3`, `x^{2^3}` → `x^(2^3)`).
 - Panel: the same tree as React MathML elements (no library, no style);
   `index.css` sets a math font list. A formula that does not parse (only in a
   document the editor cannot open) shows as its LaTeX in a marked chip.

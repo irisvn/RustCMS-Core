@@ -1,6 +1,9 @@
 {
   "about": "Shared cases for rich text formulas (document version 4): the Rust parser (features/rich_text/math.rs) and the SPA (lib/math.ts) must give `mathml` (the formula's row) and `plain` for `latex`, or refuse it with `error` at character `at` (from 1).",
   "valid": [
+    { "latex": "{x^2}^3", "mathml": "<mrow><msup><mrow><msup><mi>x</mi><mn>2</mn></msup></mrow><mn>3</mn></msup></mrow>", "plain": "(x^2)^3" },
+    { "latex": "x^{2^3}", "mathml": "<mrow><msup><mi>x</mi><msup><mn>2</mn><mn>3</mn></msup></msup></mrow>", "plain": "x^(2^3)" },
+    { "latex": "\\frac{x^2}{3}", "mathml": "<mrow><mfrac><msup><mi>x</mi><mn>2</mn></msup><mn>3</mn></mfrac></mrow>", "plain": "x^2/3" },
     { "latex": "\\frac{1}{\\frac{2}{3}}", "mathml": "<mrow><mfrac><mn>1</mn><mfrac><mn>2</mn><mn>3</mn></mfrac></mfrac></mrow>", "plain": "1/(2/3)" },
     { "latex": "\\frac{2}{3}^2", "mathml": "<mrow><msup><mfrac><mn>2</mn><mn>3</mn></mfrac><mn>2</mn></msup></mrow>", "plain": "(2/3)^2" },
     { "latex": "x^{\\frac{1}{2}}", "mathml": "<mrow><msup><mi>x</mi><mfrac><mn>1</mn><mn>2</mn></mfrac></msup></mrow>", "plain": "x^(1/2)" },

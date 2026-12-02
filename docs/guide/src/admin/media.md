@@ -720,8 +720,8 @@ TeX annotation, which browsers do not show:
 
 `outline` and heading ids use a formula's plain text (`\frac{1}{2}` → `1/2`,
 `2\frac{1}{3}` → `2 1/3`, `10^{2}` → `10^2`, `\sqrt{16}` → `√(16)`,
-`\frac{1}{\frac{2}{3}}` → `1/(2/3)`, `\frac{2}{3}^2` → `(2/3)^2`), also returned
-by `Formula::to_plain`.
+`\frac{1}{\frac{2}{3}}` → `1/(2/3)`, `\frac{2}{3}^2` → `(2/3)^2`, `{x^2}^3` →
+`(x^2)^3`), also returned by `Formula::to_plain`.
 
 No attribute outside this closed set is written. `to_html(&doc, &|id|
 Some(url))` keeps its 0.9 signature (figures without sizes).

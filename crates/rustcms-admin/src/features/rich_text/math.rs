@@ -417,13 +417,15 @@ fn tag(name: &str, text: &str, out: &mut String) {
     out.push_str(&format!("<{name}>{}</{name}>", escape(text)));
 }
 
-/// More than one item, or a fraction: written in parentheses where precedence
-/// would be lost (`(1+2)/3`, `1/(2/3)`, `(2/3)^2`).
-fn compound(node: &MathNode) -> bool {
+/// More than one item, or a fraction (and, around or inside scripts, a
+/// scripted part): written in parentheses where precedence would be lost
+/// (`(1+2)/3`, `1/(2/3)`, `(2/3)^2`, `(x^2)^3`, `x^(2^3)`).
+fn compound(node: &MathNode, scripts: bool) -> bool {
     match node {
-        MathNode::Row(items) if items.len() == 1 => compound(&items[0]),
+        MathNode::Row(items) if items.len() == 1 => compound(&items[0], scripts),
         MathNode::Row(items) => items.len() > 1,
         MathNode::Fraction(..) => true,
+        MathNode::Scripts { .. } => scripts,
         _ => false,
     }
 }
@@ -458,8 +460,8 @@ fn is_format(c: char) -> bool {
 }
 
 fn plain(node: &MathNode, out: &mut String) {
-    let wrapped = |node: &MathNode, out: &mut String| {
-        if compound(node) {
+    let wrapped = |node: &MathNode, scripts: bool, out: &mut String| {
+        if compound(node, scripts) {
             out.push('(');
             plain(node, out);
             out.push(')');
@@ -480,9 +482,9 @@ fn plain(node: &MathNode, out: &mut String) {
             }
         }
         MathNode::Fraction(over, under) => {
-            wrapped(over, out);
+            wrapped(over, false, out);
             out.push('/');
-            wrapped(under, out);
+            wrapped(under, false, out);
         }
         MathNode::Sqrt(inner) => {
             out.push_str("√(");
@@ -490,14 +492,14 @@ fn plain(node: &MathNode, out: &mut String) {
             out.push(')');
         }
         MathNode::Scripts { base, sub, sup } => {
-            wrapped(base, out);
+            wrapped(base, true, out);
             if let Some(sub) = sub {
                 out.push('_');
-                wrapped(sub, out);
+                wrapped(sub, true, out);
             }
             if let Some(sup) = sup {
                 out.push('^');
-                wrapped(sup, out);
+                wrapped(sup, true, out);
             }
         }
     }

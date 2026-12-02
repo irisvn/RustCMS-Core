@@ -189,7 +189,12 @@ export function MediaInput({ id, label, rules, value, onChange, disabled, invali
   const [retry, setRetry] = useState<{ file: File; key: string } | null>(null);
   const access = usePickerAccess();
   const [picking, setPicking] = useState(false);
-  const set = (next: string[]) => onChange(rules.multiple ? next : (next[0] ?? ""));
+  // The latest callback too: an upload finishing later reports through the one
+  // of the latest render (an extension's callback may close over its whole value,
+  // edited meanwhile), never the one it started with.
+  const report = useRef(onChange);
+  report.current = onChange;
+  const set = (next: string[]) => report.current(rules.multiple ? next : (next[0] ?? ""));
   // The latest value: an upload finishing later appends to it, not to the
   // value it started from (items removed meanwhile stay removed).
   const latest = useRef(ids);
