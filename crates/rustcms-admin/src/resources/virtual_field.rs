@@ -6,9 +6,10 @@
 //! `save`, `delete`) and declares it with [`Virtual::of`] in
 //! [`Resource::virtual_fields`]; the form
 //! places it with [`VirtualInput`](crate::VirtualInput). The engine calls the
-//! handler at fixed points of the save pipeline: `validate` after the
-//! `mutate_before_*` hooks, `save` after the record, its links and its rows,
-//! before the media check and `after_save`, all in one transaction.
+//! handler at fixed points of the save pipeline: `validate` once the record,
+//! its links and its rows are written (against the record as written, column
+//! defaults included), then `save`, before the media check and `after_save`,
+//! all in one transaction.
 
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -153,11 +154,12 @@ pub trait VirtualField: Send + Sync + 'static {
         Value::Null
     }
 
-    /// Checks `value` against the record as it will be written (`written`,
-    /// hooks applied, every field) and as stored (`stored`, `None` on create),
-    /// reporting through `check`. Returns the value `save` receives. Ids the
-    /// value sends back for rows `save` stored must be matched against rows of
-    /// this record: anything else is reported (`check.error`).
+    /// Checks `value` against the record as this save wrote it (`written`:
+    /// every column, hooks applied, column defaults filled in) and as it was
+    /// before (`stored`, `None` on create), reporting through `check`. Returns
+    /// the value `save` receives. Ids the value sends back for rows `save`
+    /// stored must be matched against rows of this record: anything else is
+    /// reported (`check.error`). It only reads (no row locks): `save` writes.
     async fn validate(
         ctx: &Ctx,
         txn: &DatabaseTransaction,

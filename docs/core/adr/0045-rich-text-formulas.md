@@ -61,7 +61,9 @@ A closed subset of LaTeX, parsed by `rich_text::parse_formula`
   `× ÷ ± · − ≠ ≤ ≥ ≈ ° ∘` typed directly;
 - commands `\times \div \pm \cdot \neq \ne \leq \le \geq \ge \approx \lt \gt
   \pi \degree \circ \% \{ \}`, `\frac{a}{b}`, `\sqrt{a}`, `\text{…}` (plain
-  characters only);
+  characters only: no control or invisible format character, Unicode `Cf`
+  such as `U+202E`, which could make a formula read other than it is; both
+  parsers refuse the same list);
 - `^` and `_` with one character or a group, at most one of each per base;
   `{…}` groups.
 
@@ -86,7 +88,9 @@ position) runs in Rust and Vitest and keeps them identical.
   library; a frontend can typeset the annotation itself. `displaystyle` keeps
   inline fractions at full size.
 - `outline` and heading ids use `Formula::to_plain` (`2\frac{1}{3}` →
-  `2 1/3`).
+  `2 1/3`); a part of several items, or a fraction, is put in parentheses
+  where the meaning would change (`\frac{1}{\frac{2}{3}}` → `1/(2/3)`,
+  `\frac{2}{3}^2` → `(2/3)^2`).
 - Panel: the same tree as React MathML elements (no library, no style);
   `index.css` sets a math font list. A formula that does not parse (only in a
   document the editor cannot open) shows as its LaTeX in a marked chip.

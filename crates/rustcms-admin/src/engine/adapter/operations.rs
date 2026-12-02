@@ -671,9 +671,22 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
             return Err(AppError::Forbidden);
         }
         let mut envelope = self.envelopes(ctx, vec![model.clone()]).await?.remove(0);
-        // One record: its virtual fields too (never in lists, ADR 0046).
-        self.load_virtuals(ctx, &model, &mut envelope, None).await;
+        // One record: its virtual fields too (never in lists, ADR 0046), within the
+        // request's deadline: a slow `load` leaves its field out, never the record.
+        let budget = rustcms_core::http::request_deadline().map(|deadline| {
+            deadline.saturating_duration_since(tokio::time::Instant::now()).saturating_sub(RESPONSE_MARGIN)
+        });
+        self.load_virtuals(ctx, &model, &mut envelope, budget).await;
         Ok(envelope)
+    }
+
+    async fn find_key(&self, ctx: &Ctx, key: &str) -> AppResult<String> {
+        self.admit(ctx, ability::VIEW).await?;
+        let model = self.find_model(ctx, &ctx.db, key).await?;
+        if !self.policy.allows(ctx, ability::VIEW, Some(&self.record(&model))).await {
+            return Err(AppError::Forbidden);
+        }
+        Ok(self.key_of(&model))
     }
 
     async fn create(&self, ctx: &Ctx, input: Data) -> AppResult<Envelope> {
@@ -752,9 +765,6 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
         {
             return Err(AppError::internal(format!("`{}`: a hook changed the relation key `{field}`", R::SLUG)));
         }
-        let (virtual_values, virtual_media) = self
-            .check_virtuals(&wctx, &txn, Operation::Create, virtual_values, &data, None, (&hidden_before, &hidden))
-            .await?;
         // What is written, hooks included: references are read here; media
         // references (explicit shared locks) are checked last (ADR 0041).
         self.check_relations(&wctx, &txn, &data).await?;
@@ -780,7 +790,19 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
         let link_audits = self.write_links(&wctx, &txn, &model, links).await?;
         // The children, once the parent is written (locked after it); `after_save` sees them.
         let mut row_outcomes = self.write_row_changes(&wctx, &txn, &model, rows, &root).await?;
-        // Virtual fields last among the writes, under the record's lock (ADR 0046).
+        // Virtual fields last among the writes, under the record's lock (ADR 0046):
+        // checked against the record as written (column defaults included).
+        let (virtual_values, virtual_media) = self
+            .check_virtuals(
+                &wctx,
+                &txn,
+                Operation::Create,
+                virtual_values,
+                &self.record(&model),
+                None,
+                (&hidden_before, &hidden),
+            )
+            .await?;
         let saved: Vec<_> = virtual_values.iter().map(|(i, v)| (*i, Some(v.clone()))).collect();
         self.save_virtuals(&wctx, &txn, &model, virtual_values).await?;
         let virtual_after = self.virtual_audit(&wctx, &txn, &model, &saved).await?;
@@ -866,20 +888,11 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
         let root = self.row_root(&wctx, Operation::Update, Some((&record, viewable)), &input);
         let data = R::mutate_before_update(&wctx, &txn, &model, input).await?;
         self.check_parent_written(&wctx, &data, &parents)?;
-        let (virtual_values, virtual_media) = self
-            .check_virtuals(
-                &wctx,
-                &txn,
-                Operation::Update,
-                virtual_values,
-                &data,
-                Some((&model, &record)),
-                (&hidden_before, &hidden),
-            )
-            .await?;
         self.check_relations(&wctx, &txn, &data).await?;
         // Link targets, before the row's foreign keys lock what they reference.
         let links = self.lock_links(&wctx, &txn, links, &data).await?;
+        // As stored before the write: the virtual fields' `stored` (ADR 0046).
+        let original = (!self.virtuals.is_empty()).then(|| model.clone());
         let model = if data.is_empty() {
             model
         } else {
@@ -892,19 +905,31 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
         let link_audits = self.write_links(&wctx, &txn, &model, links).await?;
         // The children, once the parent is written (locked after it); `after_save` sees them.
         let mut row_outcomes = self.write_row_changes(&wctx, &txn, &model, rows, &root).await?;
-        // Virtual fields last among the writes, under the record's lock (ADR 0046);
-        // logged when what they hold changes (as stored before and after).
+        // Virtual fields last among the writes, under the record's lock (ADR 0046):
+        // checked against the record as written; logged when what they hold
+        // changes (as stored before and after).
+        let (virtual_values, virtual_media) = match &original {
+            Some(original) => {
+                self.check_virtuals(
+                    &wctx,
+                    &txn,
+                    Operation::Update,
+                    virtual_values,
+                    &self.record(&model),
+                    Some((original, &record)),
+                    (&hidden_before, &hidden),
+                )
+                .await?
+            }
+            None => Default::default(),
+        };
         let unknown: Vec<_> = virtual_values.iter().map(|(i, _)| (*i, None)).collect();
         let virtual_before = self.virtual_audit(&wctx, &txn, &model, &unknown).await?;
         let saved: Vec<_> = virtual_values.iter().map(|(i, v)| (*i, Some(v.clone()))).collect();
         self.save_virtuals(&wctx, &txn, &model, virtual_values).await?;
-        let mut virtual_after = self.virtual_audit(&wctx, &txn, &model, &saved).await?;
-        // Not loaded before: nothing to compare with, nothing claimed changed.
-        for (name, value) in &virtual_before {
-            if value.get("unloaded").is_some() {
-                virtual_after.insert(name.clone(), value.clone());
-            }
-        }
+        // A value not loaded before is logged as changed to what was saved: a
+        // committed change is never left out of the audit log.
+        let virtual_after = self.virtual_audit(&wctx, &txn, &model, &saved).await?;
         before.extend(virtual_before);
         // Media last, the rows' and the virtual fields' with the record's: the media
         // resource ranks after every other (ADR 0041, 0044, 0046).

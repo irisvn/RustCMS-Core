@@ -10,12 +10,48 @@ import type { InputSchema } from "@/api/types";
 import { Alert } from "@/components/ui/alert";
 import { t as translate, useLocale, useT } from "@/i18n";
 import { fieldFailed, markFieldFailed, reactField, subscribeWidgets, translateExtension } from "@/lib/widgets";
-import { type FormValues, wireValues } from "@/schema/form";
+import { type FormValues, inputsOf, wireValues } from "@/schema/form";
+import type { WireValues } from "@/schema/conditions";
 import { isResourceSecret } from "@/schema/secrets";
 import type { FormContext } from "./form";
 
 /** Every input of the form a virtual field is in (set by its outermost components). */
 export const FormInputsContext = createContext<InputSchema[] | null>(null);
+
+/** What an extension never reads: secrets, passwords, write-only inputs (and other virtual fields). */
+const unshared = (i: InputSchema) =>
+  i.type === "virtual" || i.type === "secret" || i.type === "secret_map" || isResourceSecret(i) || i.mode === "password" || !!i.writeOnly;
+
+/** The names of a repeater's unshared inputs, at any depth: its rows, its new rows, nested repeaters. */
+function unsharedInside(input: InputSchema, out = new Set<string>()): Set<string> {
+  const spec = input.repeater;
+  if (!spec) return out;
+  for (const child of inputsOf([...spec.components, ...(spec.createComponents ?? [])])) {
+    if (unshared(child)) out.add(child.name);
+    unsharedInside(child, out);
+  }
+  return out;
+}
+
+/** `value` without the keys `names`, at any depth (a repeater's rows, as the wire carries them). */
+function without(value: unknown, names: Set<string>): unknown {
+  if (Array.isArray(value)) return value.map((v) => without(v, names));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).filter(([k]) => !names.has(k)).map(([k, v]) => [k, without(v, names)]));
+  }
+  return value;
+}
+
+/** The form's values an extension may read: never a secret, a password or a write-only value, nor inside rows. */
+export function sharedValues(inputs: InputSchema[], all: FormValues): WireValues {
+  const shared = inputs.filter((i) => !unshared(i));
+  const values = wireValues(shared, all);
+  for (const input of shared) {
+    const names = unsharedInside(input);
+    if (names.size > 0 && input.name in values) values[input.name] = without(values[input.name], names) as WireValues[string];
+  }
+  return values;
+}
 
 function deepFreeze<T>(value: T): T {
   if (value && typeof value === "object" && !Object.isFrozen(value)) {
@@ -56,16 +92,9 @@ export function VirtualFieldWidget({ id, input, ctx, value, onChange, disabled, 
   const renderer = useSyncExternalStore(subscribeWidgets, () => reactField(input.widget));
   const inputs = useContext(FormInputsContext);
   const all = useWatch({ control: ctx.control }) as FormValues;
-  // The form's values, never its secrets (ADR 0030): no extension reads a key being typed.
-  const others = useMemo(
-    () => (inputs ?? []).filter((i) =>
-      i.type !== "virtual" && i.type !== "secret" && i.type !== "secret_map" && !isResourceSecret(i)
-      // Nor what is typed and never shown: passwords, write-only inputs.
-      && i.mode !== "password" && !i.writeOnly),
-    [inputs],
-  );
-  // Copies: freezing must not touch the form's own state.
-  const values = useMemo(() => deepFreeze(structuredClone(wireValues(others, all))), [others, all]);
+  // The form's values, never its secrets (ADR 0030) nor what is typed and never shown
+  // (passwords, write-only inputs), in rows too. Copies: freezing must not touch the form's own state.
+  const values = useMemo(() => deepFreeze(structuredClone(sharedValues(inputs ?? [], all))), [inputs, all]);
   const parsed = useMemo(() => (value === "" ? null : deepFreeze(JSON.parse(value) as unknown)), [value]);
   const errors = useMemo(() => deepFreeze(errorsOf(ctx, input.name)), [ctx, input.name]);
   const mode = ctx.record === undefined ? "create" : "edit";

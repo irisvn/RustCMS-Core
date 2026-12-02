@@ -1,0 +1,115 @@
+{
+  "abilities": {
+    "create": true,
+    "delete": true,
+    "history": true,
+    "update": true,
+    "view": true,
+    "viewAny": true
+  },
+  "form": {
+    "columns": 1,
+    "components": [
+      {
+        "columnSpan": 1,
+        "disabled": false,
+        "label": "Title",
+        "name": "title",
+        "nullable": false,
+        "rules": [
+          {
+            "rule": "required"
+          }
+        ],
+        "type": "text_input",
+        "valueType": "string"
+      },
+      {
+        "columnSpan": 1,
+        "disabled": false,
+        "label": "Kind",
+        "name": "kind",
+        "nullable": false,
+        "rules": [],
+        "type": "text_input",
+        "valueType": "string"
+      },
+      {
+        "collection": "questions",
+        "columnSpan": 2,
+        "disabled": false,
+        "help": "One per line",
+        "label": "Answers",
+        "name": "answers",
+        "nullable": true,
+        "richNodes": [
+          {
+            "attrs": [
+              {
+                "kind": "integer",
+                "label": "n",
+                "max": 9007199254740991,
+                "min": -9007199254740991,
+                "name": "n",
+                "required": true
+              }
+            ],
+            "inline": true,
+            "label": "Blank",
+            "name": "app.blank"
+          }
+        ],
+        "rules": [
+          {
+            "rule": "required"
+          }
+        ],
+        "shownWhen": {
+          "name": "kind",
+          "op": "ne",
+          "value": "open"
+        },
+        "type": "virtual",
+        "valueType": "json",
+        "widget": "acme/answers"
+      }
+    ]
+  },
+  "operation": "edit",
+  "resource": {
+    "label": "Question",
+    "pluralLabel": "Questions",
+    "slug": "questions"
+  },
+  "schemaVersion": 2,
+  "table": {
+    "actions": [],
+    "columns": [
+      {
+        "label": "Title",
+        "name": "title",
+        "searchable": false,
+        "sortable": false,
+        "type": "text",
+        "valueType": "string"
+      },
+      {
+        "label": "Kind",
+        "name": "kind",
+        "searchable": false,
+        "sortable": false,
+        "type": "text",
+        "valueType": "string"
+      }
+    ],
+    "filters": [],
+    "perPageOptions": [
+      10,
+      25,
+      50,
+      100
+    ],
+    "searchable": false
+  },
+  "vocabularyVersion": 28
+}

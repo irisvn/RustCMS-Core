@@ -145,8 +145,12 @@ pub trait DynResource: Send + Sync {
     async fn admit_list(&self, ctx: &Ctx, query: &ListQuery) -> AppResult<()>;
     /// Lists records in scope.
     async fn list(&self, ctx: &Ctx, query: &ListQuery) -> AppResult<Page>;
-    /// Reads one record.
+    /// Reads one record, with the virtual fields the user may read (ADR 0046).
     async fn find(&self, ctx: &Ctx, key: &str) -> AppResult<Envelope>;
+    /// The checks of [`DynResource::find`] alone (in scope, allowed to view):
+    /// the record's canonical key, without loading anything else.
+    #[doc(hidden)]
+    async fn find_key(&self, ctx: &Ctx, key: &str) -> AppResult<String>;
     /// The schema of a relationship repeater's row (`components` name this
     /// resource's fields) for `op` (ADR 0040).
     #[doc(hidden)]

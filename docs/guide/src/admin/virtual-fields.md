@@ -12,6 +12,25 @@ is a field of the record's form without a column:
 - the panel keeps its rules: who may read and write it, conditions, rich text
   and media checks, errors under the part that caused them, the audit log.
 
+## Virtual field or relationship repeater
+
+Prefer a [relationship repeater](forms.md#child-records) when the data is rows of a
+registered resource with fixed inputs: the panel draws them, and each row
+keeps the child's policy, scope, hooks and audit. Reach for a virtual field
+when one of these holds:
+
+- its shape changes with another field (a single-choice question's choices,
+  a fill-in question's blanks);
+- its rules span rows and the record ("exactly one correct answer");
+- it nests (blanks, each with its accepted answers), which relationship rows
+  cannot;
+- it is not a resource of its own and should not become one;
+- it needs an editor of its own (drag a blank into the prompt).
+
+The price: you write `validate` and `save` yourself, including the check that
+ids sent back belong to this record (below), and the field is never listed,
+filtered or imported.
+
 ## Quick start
 
 1. Write the handler: how the field loads, checks, saves and deletes.
@@ -42,7 +61,7 @@ with a `CustomEntry` of the same name.
 | `DEPENDS_ON` | inputs whose change re-checks the stored value when the field is not sent (below) |
 | `load(ctx, txn, record)` | the value the form opens with, read from your tables |
 | `initial(ctx)` | the value a create form starts with (default `null`) |
-| `validate(ctx, txn, value, written, stored, check)` | checks a value against the record as it will be written (`written`: every field, after the hooks) and as stored (`stored`, `None` on create); returns the value `save` receives |
+| `validate(ctx, txn, value, written, stored, check)` | checks a value against the record as this save wrote it (`written`: every column, hooks applied, column defaults filled in) and as it was before (`stored`, `None` on create); returns the value `save` receives. It only reads: no row locks |
 | `save(ctx, txn, record, value)` | writes it: insert, update, delete |
 | `delete(ctx, txn, record)` | removes what `save` stored when the record is deleted for good (default: nothing, your foreign keys cascade) |
 
@@ -86,19 +105,27 @@ In a create or an update, after the request's columns are checked:
 1. the virtual fields leave the input; one the user may not write is refused
    (`is not allowed`), one its conditions hide (as the user's form evaluates
    them) is dropped;
-2. `mutate_before_*`, then **`validate`** of each field sent (errors come back
-   with a 422; a request with bad columns and a bad virtual value answers the
-   columns first);
-3. the record, its links and its repeater rows are written;
+2. `mutate_before_*`; the record, its links and its repeater rows are written;
+3. **`validate`** of each field sent, against the record as written (column
+   defaults included); errors come back with a 422 and roll the write back (a
+   request with bad columns and a bad virtual value answers the columns first);
 4. **`save`**, in the same transaction, under the record's lock;
 5. the media check, `after_save`, the audit log, commit. An error anywhere
    rolls everything back, your rows included.
+
+`validate` and `load` only read your tables: they never lock rows (`SELECT …
+FOR UPDATE`), which could wait on locks the save takes later in another order
+than every other write. Only `save` writes.
 
 A field not sent is left as it is. When an input in `DEPENDS_ON` changes (by
 the request or a hook), or the conditions newly show the field, and the field
 is not sent, its stored value is loaded and validated: if it no longer fits,
 the save is refused with one message under the field (`no longer fits this
-record: edit it`), never the details (they describe stored data).
+record: edit it`), never the details (they describe stored data). Only a
+user who may write the field is held to this re-check (they can fix it): a
+user who may change a `DEPENDS_ON` input but not the field leaves its stored
+value as it is, even when it no longer fits. Give such inputs the field's own
+`updatable` rule, or check the stored data in `mutate_before_update`.
 
 `save` writes **only your own tables keyed by the record**, never a
 registered resource (its policy, scope and audit would be skipped). Anything
@@ -109,16 +136,20 @@ else that writes those tables (a route, a job) opens its transaction with
 ### Reading
 
 `load` runs for one record only: its page (edit, view) and the response after
-a save, never for lists or exports. A `load` that fails (or, after a save,
-runs out of time) leaves the field out and names it in the envelope's
+a save, never for lists, exports or the record's history. A `load` that fails,
+or runs out of time (the request's deadline; after a save, the time left to
+answer), leaves the field out and names it in the envelope's
 `unloaded`; the form then shows it as not loaded and never sends it, so it
 cannot be erased unseen.
 
 ### Audit
 
 A saved field is logged with the record's entry as its size and a keyed
-digest, compared before and after the save: unchanged, nothing is logged. A
-field under `.readable(..)` or `.audit_redact()` is redacted.
+digest (keyed with a key of its own, derived from `APP_KEY`), compared before
+and after the save: unchanged, nothing is logged. A value that could not be
+loaded before the save is logged as changed (from `unloaded`): a save is never
+missing from the log. A field under `.readable(..)` or `.audit_redact()` is
+redacted.
 
 ## The field in the panel
 
@@ -159,8 +190,8 @@ draws it instead). Its value comes with the record.
   virtual field (refused at boot); a reaction patching one is refused when it
   runs.
 - Only users who may write the field are held to `required` and to the
-  re-check of a `DEPENDS_ON` change. The extension's `values` never hold
-  secrets, passwords or write-only inputs.
+  re-check of a `DEPENDS_ON` change (above). The extension's `values` never
+  hold secrets, passwords or write-only inputs, in repeater rows either.
 - CSV imports (they never carry a virtual field); actions write through their
   own handler (no `validate`: an action changing a `DEPENDS_ON` input keeps
   the field's data valid itself).

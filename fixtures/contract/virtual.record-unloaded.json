@@ -1,0 +1,15 @@
+{
+  "abilities": {
+    "delete": true,
+    "update": true,
+    "view": true
+  },
+  "data": {
+    "kind": "multi",
+    "title": "unloadable"
+  },
+  "key": "2",
+  "unloaded": [
+    "answers"
+  ]
+}

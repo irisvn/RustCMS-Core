@@ -134,9 +134,15 @@ rows:
    request with bad columns and a bad virtual value answers in two rounds).
    A virtual field hidden by the conditions is dropped (not validated, not
    saved).
-3. Parent locks, `mutate_before_*`.
-4. **`validate`** of each virtual field to check, with `written` (the data as
-   it will be written, hooks applied, every field) and `stored`:
+3. Parent locks, `mutate_before_*`; relations checked, links locked, the
+   record written, links, repeater rows.
+4. **`validate`** of each virtual field to check, with `written` (the record
+   as this save wrote it: hooks applied, column defaults and canonical values,
+   read back from the written model) and `stored` (the record before the
+   write). Checking before the insert missed column defaults: a question whose
+   `kind` defaults to `single` was checked without its kind. Errors roll the
+   write back like any other. `validate` (and `load`) only read; they take no
+   row lock, so the lock order stays the engine's:
    - each sent field;
    - on update, a field **not sent** whose `DEPENDS_ON` inputs differ between
      `written` and `stored` (whoever changed them: the request or a hook), or
@@ -148,7 +154,7 @@ rows:
      Imports run this check too (the row is refused). `required` on a shown
      field means a value that is not `null` (sent, or loaded when newly
      shown).
-5. Relations checked, links locked, the record written, links, repeater rows.
+5. (Step 3 wrote the record.)
 6. **`save`** of each sent field, in the transaction, under the record's
    lock.
 7. The media check (`check_media`, last): the record's, the rows' and the
@@ -194,18 +200,26 @@ the tables and never wait on each other in a cycle.
   erased by a later save).
 - Create schemas carry `initial`. A field the user may not read is not
   loaded or sent.
+- A `GET` of a record loads within the request's deadline (minus the response
+  margin): a hanging `load` leaves its field out instead of failing the page.
+  Callers that only need the checks of a read (the record's history,
+  `DynResource::find_key`) load nothing.
 
 ### Audit
 
 - A saved virtual field joins the snapshots the write's `created` or
-  `updated` entry compares: `{"virtual": true, "bytes": n, "digest": …}` (a
-  keyed digest, keyring revision, as `claim_input`), from `load` in the
+  `updated` entry compares: `{"virtual": true, "bytes": n, "digest": …}` (an
+  HMAC-SHA256 with a key derived from `APP_KEY` for this use only,
+  `rustcms/admin/virtual-field-audit/v1`, 128 bits; without a keyring a key of
+  the process), from `load` in the
   transaction before `save` (update) and after it. Unchanged: nothing logged
   for it; one save changing columns and virtual fields is one entry.
 - A field under `.readable(..)` or `.audit_redact()` is redacted as columns
   are (`audit_redacted`).
 - A `load` failing then never fails the write: the value saved stands for it
-  (after), else an `unloaded` mark (before).
+  (after), else an `unloaded` mark (before). An `unloaded` before differs from
+  any after, so the save is logged: a committed change is never missing from
+  the log.
 
 ### Elsewhere
 
@@ -263,3 +277,14 @@ the tables and never wait on each other in a cycle.
   widget (the field's `view`); `values` leave out secrets, passwords and
   write-only inputs; `Ctx::lock_record` needs a `begin_write` transaction.
 
+- Third review (owner's review with Codex): `validate` runs once the record is
+  written, against the record read back (column defaults included); an
+  `unloaded` value before a save is logged as changed; audit digests use a key
+  of their own (not the keyring's revision key); a record's `GET` loads within
+  the request deadline and the history route only checks access
+  (`find_key`); `values` leave out secrets, passwords and write-only inputs
+  inside repeater rows too; `useMediaUpload` never sends a file in another
+  session epoch than the one it was asked in. Kept as decided, now stated in
+  the guide: a user who may change a `DEPENDS_ON` input but not the field is
+  not held to the re-check (they could not fix it); applications give such
+  inputs the field's rule or check in `mutate_before_update`.

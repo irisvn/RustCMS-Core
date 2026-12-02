@@ -359,11 +359,12 @@ async fn history(
         return Err(AppError::NotFound);
     }
     // As the record page: in scope and allowed by the policy (404 / 403).
-    let envelope = resource.find(&ctx, &key).await?;
+    // Only the checks: the record's data (and its virtual fields) are not needed here.
+    let key = resource.find_key(&ctx, &key).await?;
     let filters = parse(query.as_deref(), &["cursor", "per_page"])?;
     let select = audit_log::Entity::find()
         .filter(audit_log::Column::SubjectType.eq(slug.as_str()))
-        .filter(audit_log::Column::SubjectKey.eq(rustcms_core::audit::subject_key(&envelope.key)))
+        .filter(audit_log::Column::SubjectKey.eq(rustcms_core::audit::subject_key(&key)))
         .filter(
             Condition::any()
                 .add(audit_log::Column::Event.is_in(RECORD_EVENTS))
