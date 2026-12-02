@@ -13,7 +13,8 @@ All notable changes are documented here. The format follows
   Release workflow accepts it instead of waiting for a run on `main`. Releases
   are published with the Linux builds; the macOS build (now `macos-latest`) is
   attached afterwards, and CI's macOS job (`cli-macos`) no longer holds the
-  record back. `just worktree` clones `target/` copy-on-write.
+  record back. `just worktree` clones `target/` copy-on-write (a full copy on file systems
+  without clones).
 
 ## [0.15.0] — 2026-12-02
 

@@ -11,7 +11,8 @@ What a release publishes and why: [ADR 0025](../adr/0025-distribution.md).
   declare the environment (`token`, `publish`, `attach` of Release; `publish`
   of Docs)
   see it; the jobs that run npm packages never do. It expires: set a reminder;
-  a release with an expired token fails in `publish` and can be re-run after
+  a release with an expired token fails in `token`, before any build: re-run
+  the failed jobs after
   `gh secret set DIST_TOKEN --env pages -R irisvn/RustCMS-Core`.
 - Pages of irisvn/RustCMS: source "Deploy from a branch", `gh-pages`, `/`
   (`gh api repos/irisvn/RustCMS/pages -X POST -f 'source[branch]=gh-pages' -f 'source[path]=/'`).
@@ -75,7 +76,7 @@ every code job, `guide` and `security` uploads the artifact
 part of it (a macOS runner can wait long; the release tests its macOS build
 before attaching it). `scripts/ci-passed.sh` finds it and trusts no name: the
 run must be a CI run of this repository (pull requests from forks never
-count) whose commit has that fingerprint, so the workflow that wrote the record
+count) whose job `passed` succeeded and whose commit has that fingerprint, so the workflow that wrote the record
 is the one of the code it vouches for. Then:
 
 - a later CI run of the same code (the pull request merged as it is, a commit
@@ -94,8 +95,8 @@ that reads a file under `docs/` adds it to the script.
 
 `just worktree BRANCH [BASE]` creates `../RustCMS-<branch>` with a
 copy-on-write clone of `target/` (APFS, or a reflink; a full copy on a file
-system without either): dependencies are not built again and the clone takes
-no disk until it changes. Never share one `CARGO_TARGET_DIR`
+system without either, which takes the disk at once): dependencies are not
+built again, and a copy-on-write clone takes no disk until it changes. Never share one `CARGO_TARGET_DIR`
 between worktrees: cargo can reuse another worktree's build of a crate
 (stale code, false passes).
 
