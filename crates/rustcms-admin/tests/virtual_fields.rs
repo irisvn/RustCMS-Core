@@ -47,6 +47,8 @@ pub mod answer {
         pub text: String,
         pub correct: bool,
         pub note: Option<Json>,
+        /// A media file (images only for an `image` question).
+        pub file: Option<Uuid>,
     }
 
     #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
@@ -82,6 +84,9 @@ impl VirtualField for Answers {
                     let mut row = json!({"id": a.id, "text": a.text, "correct": a.correct});
                     if let Some(note) = a.note {
                         row["note"] = note;
+                    }
+                    if let Some(file) = a.file {
+                        row["file"] = json!(file);
                     }
                     row
                 })
@@ -136,6 +141,12 @@ impl VirtualField for Answers {
             if let Some(note) = item.get("note").filter(|n| !n.is_null()) {
                 row["note"] = check.rich_text(&format!("{i}.note"), note).unwrap_or(Value::Null);
             }
+            if let Some(file) = item.get("file").and_then(Value::as_str).and_then(|f| f.parse::<uuid::Uuid>().ok()) {
+                // What files the question takes depends on its kind.
+                let accept: &[&str] = if written.get("kind") == Some(&json!("image")) { &["image/*"] } else { &[] };
+                check.media(&format!("{i}.file"), &[file], accept, None);
+                row["file"] = json!(file);
+            }
             out.push(row);
         }
         if written.get("kind") == Some(&json!("single")) && correct != 1 {
@@ -164,6 +175,7 @@ impl VirtualField for Answers {
                 text: Set(item["text"].as_str().unwrap_or_default().to_owned()),
                 correct: Set(item["correct"] == json!(true)),
                 note: Set(note),
+                file: Set(item["file"].as_str().and_then(|f| f.parse().ok())),
                 ..Default::default()
             };
             match item["id"].as_i64() {
@@ -625,6 +637,8 @@ async fn questions(db: &TestDb) -> (Ctx, std::sync::Arc<dyn DynResource>) {
     let schema = Schema::new(backend);
     rustcms_testing::create_table(db.conn(), &schema.create_table_from_entity(question::Entity)).await;
     rustcms_testing::create_table(db.conn(), &schema.create_table_from_entity(answer::Entity)).await;
+    rustcms_testing::create_table(db.conn(), &schema.create_table_from_entity(rustcms_admin::media::entity::Entity))
+        .await;
     rustcms_testing::create_table(
         db.conn(),
         &schema.create_table_from_entity(rustcms_core::models::audit_log::Entity).if_not_exists().to_owned(),
@@ -1091,4 +1105,59 @@ db_test!(virtual_fields_contract, |db: TestDb| async move {
         support::contract("virtual.record.json", &record);
         support::contract("virtual.record-unloaded.json", &serde_json::to_value(&unloaded).unwrap());
     }
+});
+
+/// A media row of `mime`, as the library stores it.
+async fn media_file(db: &TestDb, mime: &str) -> uuid::Uuid {
+    use sea_orm::{ActiveModelTrait, ActiveValue::Set};
+    let id = uuid::Uuid::now_v7();
+    rustcms_admin::media::entity::ActiveModel {
+        id: Set(id),
+        disk: Set("local".into()),
+        key: Set(format!("media/{id}")),
+        name: Set("f".into()),
+        mime: Set(mime.into()),
+        size: Set(3),
+        sha256: Set("0".repeat(64)),
+        width: Set(None),
+        height: Set(None),
+        alt: Set(None),
+        collection: Set(None),
+        owner_id: Set(1),
+        created_at: Set(chrono::Utc::now()),
+        deleted_at: Set(None),
+    }
+    .insert(db.conn())
+    .await
+    .unwrap();
+    id
+}
+
+db_test!(a_dependency_change_rechecks_the_stored_files_too, |db: TestDb| async move {
+    let (ctx, questions) = questions(&db).await;
+    let q = questions
+        .create(&ctx, data(json!({"title": "Q", "kind": "multi", "answers": [{"text": "A", "correct": true}]})))
+        .await
+        .unwrap();
+    // A PDF stored with the answer (any file fits a `multi` question).
+    let pdf = media_file(&db, "application/pdf").await;
+    use sea_orm::{ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter};
+    answer::Entity::update_many()
+        .set(answer::ActiveModel { file: Set(Some(pdf)), ..Default::default() })
+        .filter(answer::Column::QuestionId.eq(q.key.parse::<i32>().unwrap()))
+        .exec(db.conn())
+        .await
+        .unwrap();
+    // An `image` question takes images only: the stored PDF no longer fits.
+    let err = questions.update(&ctx, &q.key, data(json!({"kind": "image"}))).await.unwrap_err();
+    assert_eq!(errors(err), [pair("answers", "no longer fits this record: edit it")]);
+    // An image does.
+    let png = media_file(&db, "image/png").await;
+    answer::Entity::update_many()
+        .set(answer::ActiveModel { file: Set(Some(png)), ..Default::default() })
+        .filter(answer::Column::QuestionId.eq(q.key.parse::<i32>().unwrap()))
+        .exec(db.conn())
+        .await
+        .unwrap();
+    questions.update(&ctx, &q.key, data(json!({"kind": "image"}))).await.unwrap();
 });

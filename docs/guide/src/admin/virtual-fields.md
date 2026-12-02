@@ -119,7 +119,8 @@ than every other write. Only `save` writes.
 
 A field not sent is left as it is. When an input in `DEPENDS_ON` changes (by
 the request or a hook), or the conditions newly show the field, and the field
-is not sent, its stored value is loaded and validated: if it no longer fits,
+is not sent, its stored value is loaded and validated (its files' type and
+size against the rules `validate` gives them now): if it no longer fits,
 the save is refused with one message under the field (`no longer fits this
 record: edit it`), never the details (they describe stored data). Only a
 user who may write the field is held to this re-check (they can fix it): a

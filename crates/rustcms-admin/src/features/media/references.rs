@@ -48,6 +48,45 @@ pub(crate) fn reference_ids(
 /// rows together): beyond, a 422 before any lookup.
 pub(crate) const MAX_MEDIA_PER_WRITE: usize = 2_000;
 
+/// Whether the files stored values refer to are still of an accepted type and
+/// size for their rules (a virtual field's stored value re-checked after a
+/// change of what it depends on, ADR 0046). Read without locks: a file's type
+/// and size never change; whether it still exists or the user may see it is
+/// not this check's (the value was accepted when saved). Returns the paths
+/// whose files no longer fit.
+pub(crate) async fn stored_media_misfits(
+    txn: &DatabaseTransaction,
+    wanted: &[crate::engine::repeater::MediaReference],
+) -> AppResult<Vec<String>> {
+    let mut all: Vec<Uuid> = wanted.iter().flat_map(|(_, _, ids)| ids.iter().copied()).collect();
+    if all.is_empty() {
+        return Ok(Vec::new());
+    }
+    all.sort_unstable();
+    all.dedup();
+    let mut rows: HashMap<Uuid, entity::Model> = HashMap::new();
+    for ids in all.chunks(crate::resource::Limits::default().keys) {
+        rows.extend(
+            entity::Entity::find()
+                .filter(entity::Column::Id.is_in(ids.to_vec()))
+                .all(txn)
+                .await?
+                .into_iter()
+                .map(|m| (m.id, m)),
+        );
+    }
+    let mut out = Vec::new();
+    for (path, rule, ids) in wanted {
+        let misfit = ids.iter().filter_map(|id| rows.get(id)).any(|m| {
+            !rule.accepts(&m.mime) || rule.max_size.is_some_and(|max| u64::try_from(m.size).unwrap_or(u64::MAX) > max)
+        });
+        if misfit {
+            out.push(path.clone());
+        }
+    }
+    Ok(out)
+}
+
 /// Checks each field's referenced media: existing, not trashed, visible to
 /// the user (scope and policy of the media resource, as in `ctx`), and of an
 /// accepted type and size. The rows are locked (shared, in id order) in
