@@ -157,19 +157,23 @@ release-check tag:
 
 # A worktree of BRANCH next to this checkout (../RustCMS-<branch>; the branch is
 # created from BASE when it does not exist), with a copy-on-write clone of
-# target/ (APFS clonefile, reflink elsewhere): dependencies are not built again
-# and the copy takes no disk until it changes. Clone times are kept, so the
+# target/ (APFS clonefile; reflink elsewhere, a full copy where the file system
+# has none): dependencies are not built again and the clone takes no disk until
+# it changes. Clone times are kept, so the
 # worktree's own crates (newer sources) are always built again. Never point
 # several worktrees at one CARGO_TARGET_DIR: cargo can reuse another
 # worktree's build of a crate (stale code, false passes).
+[positional-arguments]
 worktree branch base="main":
     #!/bin/sh
     set -eu
-    dir="../$(basename "$PWD")-$(printf '%s' "{{branch}}" | tr '/' '-')"
-    if git show-ref --verify --quiet "refs/heads/{{branch}}"; then
-        git worktree add "$dir" "{{branch}}"
+    branch=$1; base=$2
+    git check-ref-format --branch "$branch" >/dev/null
+    dir="../$(basename "$PWD")-$(printf '%s' "$branch" | tr '/' '-')"
+    if git show-ref --verify --quiet "refs/heads/$branch"; then
+        git worktree add "$dir" "$branch"
     else
-        git worktree add -b "{{branch}}" "$dir" "{{base}}"
+        git worktree add -b "$branch" "$dir" "$base"
     fi
     if [ -d target ]; then
         if [ "$(uname -s)" = Darwin ]; then cp -c -R -p target "$dir/target"; else cp -a --reflink=auto target "$dir/target"; fi

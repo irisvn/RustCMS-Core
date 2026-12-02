@@ -8,7 +8,8 @@ What a release publishes and why: [ADR 0025](../adr/0025-distribution.md).
   branches and tags: *Selected*, branch `main` and tag `v*`. Its secret
   `DIST_TOKEN`: a fine-grained personal access token, repository access *only*
   `irisvn/RustCMS`, permission *Contents: read and write*. Only the jobs that
-  declare the environment (`token`, `publish` of Release; `publish` of Docs)
+  declare the environment (`token`, `publish`, `attach` of Release; `publish`
+  of Docs)
   see it; the jobs that run npm packages never do. It expires: set a reminder;
   a release with an expired token fails in `publish` and can be re-run after
   `gh secret set DIST_TOKEN --env pages -R irisvn/RustCMS-Core`.
@@ -39,7 +40,8 @@ What a release publishes and why: [ADR 0025](../adr/0025-distribution.md).
    steps are `.github/actions/release-target`), then `publish` (the release
    and Pages with the Linux builds) and `attach` (the macOS build joins the
    published release). A newer push to `main` cancels the older CI run: tag
-   the last commit or re-run its CI.
+   the last commit or re-run its CI. Until `macos` ends, the run holds the
+   `release` group: a newer tag's release waits for it.
 
 Never move or delete a published tag: applications depend on it. A broken
 release is fixed by the next one.
@@ -58,8 +60,9 @@ release is fixed by the next one.
   change.
 - `macos` (a macOS runner can wait long or be cancelled for capacity) or
   `attach`: the release is out for Linux; macOS installs and `self-update`
-  fail with "SHA256SUMS has no single entry" until the build is attached.
-  Re-run the failed jobs: `attach` adds the archive, then rewrites
+  fail to download the archive until the build is attached (and, for the
+  moment between the archive and the new `SHA256SUMS`, with "SHA256SUMS has
+  no single entry"). Re-run the failed jobs: `attach` adds the archive, then rewrites
   `SHA256SUMS` and `manifest.json` with its entry, and checks every checksum.
 
 ## CI runs once per code
@@ -67,24 +70,32 @@ release is fixed by the next one.
 `scripts/ci-fingerprint.sh` hashes the code of a commit: every tracked file
 except `docs/` (but the generated command reference and the error codes page,
 which code reads) and the top-level Markdown files. A CI run that ran and passed
-every code job uploads the artifact `ci-passed-<fingerprint>` (job `passed`,
-kept 90 days); `scripts/ci-passed.sh` finds it (runs of pull requests from
-forks never count). Then:
+every code job, `guide` and `security` uploads the artifact
+`ci-passed-<fingerprint>` (job `passed`, kept 90 days); `cli-macos` is not
+part of it (a macOS runner can wait long; the release tests its macOS build
+before attaching it). `scripts/ci-passed.sh` finds it and trusts no name: the
+run must be a CI run of this repository (pull requests from forks never
+count) whose commit has that fingerprint, so the workflow that wrote the record
+is the one of the code it vouches for. Then:
 
 - a later CI run of the same code (the pull request merged as it is, a commit
   that changes only docs) skips the code jobs: only `changes`, `guide` and
   `security` run, in a minute or two;
 - Release's `ci` accepts it at once, whichever commit it ran on.
 
-A rebase merge keeps the tree of the pull request's last CI run when `main` did
-not move meanwhile; otherwise the push to `main` runs everything. A new test
+A run counts by fingerprint only: a pull request rebased on the latest `main`
+and merged as it is (rebase merge) gives `main` the code its CI passed;
+if `main` gained code meanwhile, the push to `main` runs everything. A
+pull request's run tested the merge with `main` of that moment, but is
+matched by its head commit: keep the branch up to date before merging. A new test
 that reads a file under `docs/` adds it to the script.
 
 ## Worktrees
 
 `just worktree BRANCH [BASE]` creates `../RustCMS-<branch>` with a
-copy-on-write clone of `target/`: dependencies are not built again and the
-copy takes no disk until it changes. Never share one `CARGO_TARGET_DIR`
+copy-on-write clone of `target/` (APFS, or a reflink; a full copy on a file
+system without either): dependencies are not built again and the clone takes
+no disk until it changes. Never share one `CARGO_TARGET_DIR`
 between worktrees: cargo can reuse another worktree's build of a crate
 (stale code, false passes).
 
