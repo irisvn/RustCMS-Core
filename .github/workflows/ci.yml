@@ -6,7 +6,7 @@ on:
   pull_request:
 
 # A newer push to the same branch or pull request cancels the older run. The
-# release workflow waits for this workflow's run on the tagged commit.
+# release workflow waits for a run that passed the tagged commit's code.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -16,7 +16,37 @@ env:
   RUSTFLAGS: -D warnings
 
 jobs:
+  # The code of this commit (scripts/ci-fingerprint.sh) already passed every
+  # code job in an earlier run (the pull request that is merged as it is, a
+  # commit before a docs-only change): those jobs are skipped. A run that
+  # passed them all records it (job `passed`).
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      fingerprint: ${{ steps.check.outputs.fingerprint }}
+      tested: ${{ steps.check.outputs.tested }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - id: check
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -eu
+          fp=$(sh scripts/ci-fingerprint.sh)
+          echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
+          if run=$(sh scripts/ci-passed.sh "$fp"); then
+            echo "this code passed in $run: code jobs skipped"
+            echo "tested=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tested=false" >> "$GITHUB_OUTPUT"
+          fi
+
   lint:
+    needs: changes
+    if: needs.changes.outputs.tested != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +54,7 @@ jobs:
         with: { components: "rustfmt, clippy" }
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
-      - run: shellcheck -s sh dist/install.sh scripts/pages-publish.sh scripts/test-pages-publish.sh
+      - run: shellcheck -s sh dist/install.sh scripts/pages-publish.sh scripts/test-pages-publish.sh scripts/ci-fingerprint.sh scripts/ci-passed.sh
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo clippy --workspace --all-targets --features rustcms/redis,rustcms/s3 -- -D warnings
       - uses: actions/setup-node@v4
@@ -35,6 +65,8 @@ jobs:
         working-directory: admin-ui
 
   features:
+    needs: changes
+    if: needs.changes.outputs.tested != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -46,6 +78,8 @@ jobs:
 
   # The declared `rust-version` (keep in sync with `Cargo.toml`).
   msrv:
+    needs: changes
+    if: needs.changes.outputs.tested != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -58,6 +92,8 @@ jobs:
   # at once (SQLite with every non-database test, PostgreSQL, MySQL). Database
   # servers keep their data in memory without fsync, as in docker-compose.yml.
   test-build:
+    needs: changes
+    if: needs.changes.outputs.tested != 'true'
     runs-on: ubuntu-latest
     env:
       # Dozens of test binaries: without debug info they fit the runner's disk
@@ -140,15 +176,23 @@ jobs:
           -E '${{ matrix.filter }}'
 
   doc:
+    needs: changes
+    if: needs.changes.outputs.tested != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: { persist-credentials: false, fetch-depth: 0 }
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --doc
       - run: cargo doc --workspace --no-deps
         env: { RUSTDOCFLAGS: -D warnings }
+
+  # Always runs: docs-only commits are checked here.
+  guide:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 0 }
       # The guide: every npm package at least 14 days old (checked before any
       # install script could run), snippet imports, links, anchors, prefixes.
       - uses: actions/setup-node@v4
@@ -160,6 +204,8 @@ jobs:
       - run: sh scripts/test-pages-publish.sh
 
   generated:
+    needs: changes
+    if: needs.changes.outputs.tested != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -177,6 +223,8 @@ jobs:
       - run: cargo package -p rustcms-admin --list --allow-dirty | grep -q '^assets/index.html$'
 
   test-ui:
+    needs: changes
+    if: needs.changes.outputs.tested != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -186,6 +234,8 @@ jobs:
         working-directory: admin-ui
 
   e2e:
+    needs: changes
+    if: needs.changes.outputs.tested != 'true'
     # Playwright's Chromium does not support ubuntu-latest (26.04) yet.
     runs-on: ubuntu-24.04
     # Invitations and password resets are read back from Mailpit (`e2e/serve.sh`).
@@ -212,10 +262,12 @@ jobs:
 
   # A generated application on every platform the release ships for.
   cli:
+    needs: changes
+    if: needs.changes.outputs.tested != 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15]
+        os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -239,3 +291,15 @@ jobs:
         with: { node-version: 22 }
       - run: npm audit --omit=dev
         working-directory: admin-ui
+
+  # Every code job ran and passed on this fingerprint: later runs of the same
+  # code skip them, and the release accepts it (scripts/ci-passed.sh).
+  passed:
+    needs: [changes, lint, features, msrv, test-rust, doc, generated, test-ui, e2e, cli]
+    if: needs.changes.outputs.tested != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "$FINGERPRINT $GITHUB_SHA $GITHUB_RUN_ID" > passed.txt
+        env: { FINGERPRINT: "${{ needs.changes.outputs.fingerprint }}" }
+      - uses: actions/upload-artifact@v4
+        with: { name: "ci-passed-${{ needs.changes.outputs.fingerprint }}", path: passed.txt, retention-days: 90 }

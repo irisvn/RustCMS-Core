@@ -6,6 +6,14 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- CI and releases (docs/core/guides/releasing.md): a CI run that passed every
+  code job records the code's fingerprint; a later run of the same code (a
+  pull request merged as it is, a docs-only commit) skips those jobs, and the
+  Release workflow accepts it instead of waiting for a run on `main`. Releases
+  are published with the Linux builds; the macOS build (now `macos-latest`) is
+  attached afterwards. `just worktree` clones `target/` copy-on-write.
+
 ## [0.15.0] — 2026-12-02
 
 ### Fixed

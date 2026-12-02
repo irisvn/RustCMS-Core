@@ -24,9 +24,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, fetch-depth: 0 }
       - uses: dtolnay/rust-toolchain@stable
       - run: python3 scripts/release_version.py check "$GITHUB_REF_NAME"
+      - run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "$GITHUB_SHA is not on main: push the commit to main before the tag"; exit 1; }
 
   # Fails early, before any build, when DIST_TOKEN is missing, expired or
   # cannot write to the dist repository.
@@ -43,31 +46,38 @@ jobs:
           [ "$(gh api "repos/$DIST_REPO" --jq .permissions.push)" = true ] \
             || { echo "DIST_TOKEN cannot write to $DIST_REPO"; exit 1; }
 
-  # The tagged commit must have passed CI on main: its run is waited for, not
-  # repeated (push the commit to main, then the tag).
+  # The tagged commit's code must have passed CI: a run that passed every code
+  # job on the same fingerprint (scripts/ci-fingerprint.sh), whichever commit
+  # it ran on (the pull request merged as it is, a commit before a docs-only
+  # change, the push to main). Nothing is run again here.
   ci:
     needs: verify
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       actions: read
     timeout-minutes: 90
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
       - run: |
           set -eu
+          fp=$(sh scripts/ci-fingerprint.sh)
           for i in $(seq 1 170); do
+            if run=$(sh scripts/ci-passed.sh "$fp"); then echo "CI passed this code: $run"; exit 0; fi
             run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push&per_page=1" \
               --jq '.workflow_runs[0] | select(.) | "\(.status) \(.conclusion) \(.html_url)"')
             case "$run" in
-              "") echo "no CI run on main for $GITHUB_SHA yet" ;;
-              "completed success "*) echo "CI passed: ${run##* }"; exit 0 ;;
+              "") echo "no run has passed this code (fingerprint $fp) and none on main for $GITHUB_SHA yet" ;;
+              "completed success "*) echo "CI on main passed: waiting for its record" ;;
               completed*) echo "CI did not pass: $run (re-run it, then this workflow)"; exit 1 ;;
               *) echo "CI: $run" ;;
             esac
             sleep 30
           done
-          echo "no successful CI run on main for $GITHUB_SHA: push the commit to main before the tag"; exit 1
+          echo "no CI run passed the code of $GITHUB_SHA: push the commit to main before the tag"; exit 1
 
   # The guide of this version, for /v/X.Y.Z/ and (stable) the root. No secret
   # here: npm packages run in this job.
@@ -94,65 +104,39 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: site, path: "${{ runner.temp }}/site", if-no-files-found: error }
 
-  # Built, packaged, installed with the install script from the packaged
-  # asset, then an application is created from the tag, built and tested, all
-  # on a native runner. A target that fails is not published.
+  # Linux builds (.github/actions/release-target): the release is published
+  # with them, without waiting for macOS.
   target:
     needs: [verify, token]
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { target: aarch64-apple-darwin, os: macos-15 }
-          - { target: x86_64-unknown-linux-musl, os: ubuntu-24.04, musl: true }
-          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, musl: true }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-24.04 }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
     runs-on: ${{ matrix.os }}
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/release-target
+        with: { target: "${{ matrix.target }}", musl: "true" }
+
+  # macOS runners can wait long or be cancelled for capacity: this build is
+  # attached to the published release afterwards (job `attach`); re-run the
+  # failed jobs if it did not make it.
+  macos:
+    needs: [verify, token]
+    runs-on: macos-latest
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
       CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
-      - uses: dtolnay/rust-toolchain@stable
-        with: { targets: "${{ matrix.target }}" }
-      - if: matrix.musl
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
-      - run: cargo build --release --locked -p rustcms-cli --target ${{ matrix.target }}
-      - name: Package
-        run: |
-          tag=$GITHUB_REF_NAME
-          out=target/${{ matrix.target }}/release
-          mkdir -p "$RUNNER_TEMP/pkg" "$RUNNER_TEMP/mirror/$tag"
-          cp LICENSE-MIT LICENSE-APACHE "$RUNNER_TEMP/pkg/"
-          cp "$out/rustcms" "$RUNNER_TEMP/pkg/"
-          asset="rustcms-$tag-${{ matrix.target }}.tar.gz"
-          tar -czf "$RUNNER_TEMP/mirror/$tag/$asset" -C "$RUNNER_TEMP/pkg" rustcms LICENSE-MIT LICENSE-APACHE
-          # Linux binaries are static (musl): they run on any distribution.
-          if [ "${{ runner.os }}" = Linux ]; then
-            file "$out/rustcms"
-            if ldd "$out/rustcms" 2>/dev/null | grep -q '=>'; then echo "dynamically linked"; exit 1; fi
-          fi
-          (cd "$RUNNER_TEMP/mirror/$tag" && { sha256sum "$asset" 2>/dev/null || shasum -a 256 "$asset"; } > SHA256SUMS)
-          echo "$tag" > "$RUNNER_TEMP/mirror/latest.txt"
-          echo "ASSET=$RUNNER_TEMP/mirror/$tag/$asset" >> "$GITHUB_ENV"
-      - name: Install with the install script
-        run: |
-          RUSTCMS_DOWNLOAD_BASE="file://$RUNNER_TEMP/mirror" RUSTCMS_LATEST_URL="file://$RUNNER_TEMP/mirror/latest.txt" \
-            RUSTCMS_INSTALL="$RUNNER_TEMP/rustcms" sh dist/install.sh
-          echo "$RUNNER_TEMP/rustcms/bin" >> "$GITHUB_PATH"
-      - name: An application from the tag builds and passes its tests
-        run: |
-          rustcms --version | grep -F "${GITHUB_REF_NAME#v} (${{ matrix.target }})"
-          rustcms doctor
-          test "$(rustcms docs --print-path)" = "https://irisvn.github.io/RustCMS/v/${GITHUB_REF_NAME#v}/"
-          cd "$RUNNER_TEMP"
-          rustcms new demo
-          cd demo
-          grep -F "tag = \"$GITHUB_REF_NAME\"" Cargo.toml
-          cargo build --locked
-          cargo test --locked
-      - uses: actions/upload-artifact@v4
-        with: { name: "asset-${{ matrix.target }}", path: "${{ env.ASSET }}", if-no-files-found: error }
+      - uses: ./.github/actions/release-target
+        with: { target: aarch64-apple-darwin }
 
   publish:
     needs: [ci, docs, target, token]
@@ -184,7 +168,8 @@ jobs:
               || { echo "$d: expected only $name"; ls -lA "$d"; exit 1; }
             cp "$d/$name" "$a/"
           done
-          count=$(ls "$a" | wc -l); [ "$count" = 3 ] || { echo "expected 3 assets, got $count"; exit 1; }
+          # The Linux builds; macOS comes with the job `attach`.
+          count=$(ls "$a" | wc -l); [ "$count" = 2 ] || { echo "expected 2 assets, got $count"; exit 1; }
           (cd "$a" && sha256sum rustcms-* > SHA256SUMS)
           targets=$(ls "$a" | sed -n "s/^rustcms-$TAG-\(.*\)\.tar\.gz$/\1/p" | sort | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().split()))')
           printf '{"tag":"%s","core_repository":"%s","core_commit":"%s","targets":%s}\n' \
@@ -242,7 +227,8 @@ jobs:
           mkdir "$RUNNER_TEMP/check" && cd "$RUNNER_TEMP/check"
           gh release download "$TAG" -R "$DIST_REPO" --pattern '*'
           sha256sum -c SHA256SUMS
-          [ "$(ls | wc -l)" = 5 ]
+          # Linux archives, SHA256SUMS, manifest.json; and macOS when this job is re-run after `attach`.
+          n=$(ls | wc -l); [ "$n" = 4 ] || [ "$n" = 5 ]
           if [ "$PRERELEASE" = 1 ]; then
             gh release edit "$TAG" -R "$DIST_REPO" --draft=false --prerelease --latest=false
           else
@@ -291,3 +277,39 @@ jobs:
             for i in $(seq 1 30); do [ "$(curl -fsSL "$base/latest.txt" | tr -d '\n')" = "$TAG" ] && exit 0; sleep 10; done
             echo "latest.txt is not $TAG"; exit 1
           fi
+
+  # The macOS build joins the published release: its archive first, then
+  # SHA256SUMS and manifest.json with its entry. Until then, installing on
+  # macOS fails with "SHA256SUMS has no single entry" (retry a few minutes later).
+  attach:
+    needs: [publish, macos]
+    runs-on: ubuntu-latest
+    environment: pages
+    env:
+      GH_TOKEN: ${{ secrets.DIST_TOKEN }}
+      TAG: ${{ github.ref_name }}
+      TARGET: aarch64-apple-darwin
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: "asset-aarch64-apple-darwin", path: "${{ runner.temp }}/artifact" }
+      - run: |
+          set -eu
+          d="$RUNNER_TEMP/artifact"; name="rustcms-$TAG-$TARGET.tar.gz"
+          [ "$(ls -A "$d")" = "$name" ] && [ -f "$d/$name" ] && [ ! -L "$d/$name" ] \
+            || { echo "$d: expected only $name"; ls -lA "$d"; exit 1; }
+          mkdir "$RUNNER_TEMP/work" && cd "$RUNNER_TEMP/work"
+          gh release download "$TAG" -R "$DIST_REPO" --pattern SHA256SUMS --pattern manifest.json
+          cp "$d/$name" .
+          { grep -v " $name\$" SHA256SUMS || true; sha256sum "$name"; } | sort -k 2 > sums && mv sums SHA256SUMS
+          python3 - "$TARGET" <<'PY'
+          import json, sys
+          m = json.load(open("manifest.json"))
+          m["targets"] = sorted(set(m["targets"]) | {sys.argv[1]})
+          open("manifest.json", "w").write(json.dumps(m, separators=(",", ":")) + "\n")
+          PY
+          gh release upload "$TAG" -R "$DIST_REPO" --clobber "$name"
+          gh release upload "$TAG" -R "$DIST_REPO" --clobber SHA256SUMS manifest.json
+          mkdir "$RUNNER_TEMP/check" && cd "$RUNNER_TEMP/check"
+          gh release download "$TAG" -R "$DIST_REPO" --pattern '*'
+          sha256sum -c SHA256SUMS
+          [ "$(ls | wc -l)" = 5 ]
