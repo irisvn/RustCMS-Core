@@ -461,7 +461,8 @@ impl CustomInput {
 }
 
 /// The place of a virtual field (`Resource::virtual_fields`, ADR 0046) in a
-/// form: its widget, label and rules come from its declaration.
+/// form: its widget and rules come from its declaration, its label too
+/// unless [`Input::label`] sets one.
 pub struct VirtualInput;
 
 impl VirtualInput {

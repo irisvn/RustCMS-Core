@@ -83,7 +83,8 @@ delete).
 
 ## What is stored, and what is not
 
-Only declared fields are compared. A field's values are replaced by
+Only declared fields are compared; saved [virtual fields](../admin/virtual-fields.md#audit)
+are compared as their size and a keyed digest, never their content. A field's values are replaced by
 `"[redacted]"` (the entry still says it changed) when the field:
 
 - is marked `.audit_redact()`,

@@ -60,7 +60,7 @@ a [computed value](#computed-values). Every entry takes `label`, `help`,
 | `MediaEntry` | media fields | `size(pixels)`, `preview(false)` (images do not open the [image viewer](media.md#the-image-viewer)); `gallery()` is deprecated: images open in the viewer by default |
 | `RichTextEntry` | rich text fields | `outline()` |
 | `ComputedEntry` | a computed value | the display options of `TextEntry` |
-| `CustomEntry` | any field or computed value | `props(json)` |
+| `CustomEntry` | any field, computed value or [virtual field](virtual-fields.md) | `props(json)` |
 | `RepeatableEntry` | a JSON field holding rows ([repeaters](forms.md#repeaters)), or with `relationship()` a has-many relation's records | `schema(components![…])`: the entries of each row; `relationship()`, `limit(n)` |
 
 - **Dates and times** follow the field's kind: dates in the user's language,
@@ -147,6 +147,7 @@ that shows its value:
 | `Repeater` (JSON) | `RepeatableEntry`, each row's inputs as entries |
 | `Repeater` with `relationship()` | `RepeatableEntry` of the relation's records, each row's inputs as entries |
 | `CustomInput` | `TextEntry` (a form widget draws no view; declare a `CustomEntry` for one) |
+| `VirtualInput` | a `CustomEntry` of its widget, drawn by the field's `view` (nothing without one) |
 | `Hidden`, `BelongsToManySelect`, secrets | nothing (links show in their relation sections; an encrypted field shows nothing, not even whether it is set) |
 
 An input whose entry does not fit its field (a `Toggle` on a number column)
@@ -212,7 +213,8 @@ your extension registers. With the [React SDK](react-pages.md) (`ui` 3):
 
 The component gets the value, the record's readable fields, the entry's
 `props` and the usual `t` and `locale`. Until the script is loaded, or if it
-fails, the value is shown as text. A script without the SDK registers with
+fails, the value is shown as text; a virtual field without a registered entry
+is drawn by its field's `view` instead. A script without the SDK registers with
 `window.rustcms.registerEntry(name, view)` (see [custom fields](custom-fields.md)).
 
 ## Panel pages
@@ -244,7 +246,8 @@ with the SDK's `Infolist` component.
 ## Boot checks
 
 The application refuses to start when an entry names no field (or, for a
-`ComputedEntry`, no computed value); an entry does not fit its field (a
+`ComputedEntry`, no computed value; a `CustomEntry` may also name a virtual
+field); an entry does not fit its field (a
 `RelationEntry` on a field without `belongs_to`, a `BooleanEntry` on text);
 an option does not fit the entry (`badge` on a boolean, `number` on text, `color` on text without `badge`,
 `date_format` on another entry than `TextEntry`, or on a field that is not a date);

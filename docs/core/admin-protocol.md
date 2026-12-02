@@ -227,8 +227,11 @@ with `widget` (a `registerField` name), `valueType: "json"`, `richNodes` and
 send it only when they hold it (loaded with the record, or the create
 form's). Envelopes of one record carry it in `data`, or name it in
 `unloaded` when it could not be loaded. Errors come by path under it
-(`answers.0.text`); `virtual_field_stale` refuses an update that changes an
-input it depends on without sending it when the stored value no longer fits.
+(`answers.0.text`); `virtual_field_stale` refuses an update that changes a
+field in its `DEPENDS_ON`, or newly shows it, without sending it when the
+stored value no longer fits. A view schema built from the form carries a
+`custom_entry` with the field's widget: clients draw it with the registered
+field's `view` when no entry is registered under that name.
 
 Vocabulary 27 adds form reactions on relationship rows (ADR 0044 part D). A
 top-level relationship repeater may carry `reacts: true` (when the user may

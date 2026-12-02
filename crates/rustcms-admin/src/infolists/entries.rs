@@ -270,7 +270,8 @@ impl Entry {
 pub struct CustomEntry;
 
 impl CustomEntry {
-    /// Field (or computed value) `name` drawn by `widget` (`vendor/name`).
+    /// Field, computed value or virtual field `name` drawn by `widget`
+    /// (`vendor/name`).
     #[allow(clippy::new_ret_no_self)]
     pub fn make(name: impl Into<String>, widget: &str) -> Entry {
         let mut entry = Entry::new(name, EntryType::CustomEntry);

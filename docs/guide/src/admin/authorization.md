@@ -226,7 +226,8 @@ request's context:
 | `ctx.dispatch(txn, &job)` | queue a [job](../digging-deeper/queues.md) in the write's transaction |
 | `ctx.audit(txn, entry)` | add an entry to the [audit log](../digging-deeper/audit-log.md#recording-your-own-events) |
 | `ctx.keyring()` | open or seal [encrypted values](../digging-deeper/encryption.md) |
-| `ctx.records(slug, &query)`, `ctx.record(slug, key)` | read another resource as this user may (scope, policy and field rules apply) |
+| `ctx.records(slug, &query)`, `ctx.record(slug, key)` | read another resource as this user may (scope, policy and field rules apply); `ctx.record` also loads the record's [virtual fields](virtual-fields.md#reading) |
+| `ctx.lock_record::<R>(txn, key)` | lock a record of `R` in your own write (a route, a job) before writing tables a [virtual field](virtual-fields.md#when-it-runs) stores; checks no permission |
 | `ctx.page_path()` | the sub-path of a [custom page](customizing.md#custom-pages) |
 
 ## Pitfalls

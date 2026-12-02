@@ -140,8 +140,9 @@ pub trait VirtualField: Send + Sync + 'static {
     /// The extension's field (`registerField("vendor/name", …)`).
     const WIDGET: &'static str;
 
-    /// Inputs whose change re-checks the stored value when the field is not
-    /// sent (ADR 0046, "Saving").
+    /// Fields of the resource (its columns, checked at boot) whose change
+    /// re-checks the stored value when the field is not sent (ADR 0046,
+    /// "Saving").
     const DEPENDS_ON: &'static [&'static str] = &[];
 
     /// The value the form opens with, read from the application's tables

@@ -96,7 +96,7 @@ place in the sidebar follows `PanelPageMeta::group` and
 
 `data` is application code, like a controller:
 
-- Read records with `ctx.records(slug, &query)` and `ctx.record(slug, key)`,
+- Read records with `ctx.records(slug, &query)` and `ctx.record(slug, key)` (one record, its [virtual fields](virtual-fields.md) loaded),
   which apply the resource's `scope()`, policy and field read rules.
 - Anything else you return (counts, joins), make sure the user may see it.
 - Values keep the [wire format](../reference/wire-format.md) (64-bit
