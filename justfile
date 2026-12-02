@@ -154,3 +154,24 @@ release-bump version:
 # The tag matches every version (run by the release workflow).
 release-check tag:
     python3 scripts/release_version.py check {{tag}}
+
+# A worktree of BRANCH next to this checkout (../RustCMS-<branch>; the branch is
+# created from BASE when it does not exist), with a copy-on-write clone of
+# target/ (APFS clonefile, reflink elsewhere): dependencies are not built again
+# and the copy takes no disk until it changes. Clone times are kept, so the
+# worktree's own crates (newer sources) are always built again. Never point
+# several worktrees at one CARGO_TARGET_DIR: cargo can reuse another
+# worktree's build of a crate (stale code, false passes).
+worktree branch base="main":
+    #!/bin/sh
+    set -eu
+    dir="../$(basename "$PWD")-$(printf '%s' "{{branch}}" | tr '/' '-')"
+    if git show-ref --verify --quiet "refs/heads/{{branch}}"; then
+        git worktree add "$dir" "{{branch}}"
+    else
+        git worktree add -b "{{branch}}" "$dir" "{{base}}"
+    fi
+    if [ -d target ]; then
+        if [ "$(uname -s)" = Darwin ]; then cp -c -R -p target "$dir/target"; else cp -a --reflink=auto target "$dir/target"; fi
+        echo "target/ cloned into $dir"
+    fi

@@ -28,13 +28,18 @@ What a release publishes and why: [ADR 0025](../adr/0025-distribution.md).
    `just generated` checks the copies) and the `tag = "vX.Y.Z"` pins in the
    guide's installation and deployment pages and in
    `docs/core/guides/deployment.vi.md`.
-3. Gate, commit, push `main`, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
-4. Watch the Release workflow: `verify`, `token`, `ci` (waits for the CI run
-   of the tagged commit on `main`; nothing is tested twice), `docs`, one
-   `target` job per platform (build, package, install with the script, new
-   application from the tag, build, test), then `publish`. Push the commit to
-   `main` before the tag; a newer push to `main` cancels the older CI run, so
-   tag the last commit or re-run its CI.
+3. Gate, commit, push `main` (or merge the pull request that holds the
+   bump), then `git tag vX.Y.Z && git push origin vX.Y.Z`. The tagged commit
+   must be on `main`.
+4. Watch the Release workflow: `verify` (versions; the commit is on `main`),
+   `token`, `ci` (waits for a CI run that passed the tagged commit's code, see
+   [CI runs once per code](#ci-runs-once-per-code); nothing is tested twice),
+   `docs`, one `target` job per Linux build and `macos` (each: build, package,
+   install with the script, new application from the tag, build, test; the
+   steps are `.github/actions/release-target`), then `publish` (the release
+   and Pages with the Linux builds) and `attach` (the macOS build joins the
+   published release). A newer push to `main` cancels the older CI run: tag
+   the last commit or re-run its CI.
 
 Never move or delete a published tag: applications depend on it. A broken
 release is fixed by the next one.
@@ -43,14 +48,45 @@ release is fixed by the next one.
 
 - `verify`: a version does not match the tag. Delete the tag (not yet
   published), fix with `release-bump`, tag again.
-- `ci` (the CI run of the commit failed or was cancelled) or a `target`:
-  nothing was published. A cancelled CI run: re-run it, then re-run the
+- `ci` (the CI run of the commit failed or was cancelled) or a Linux
+  `target`: nothing was published. A cancelled CI run: re-run it, then re-run the
   Release workflow. Fix on `main`, delete and
   re-create the tag only if no release exists for it on irisvn/RustCMS;
   otherwise release the next patch version.
 - `publish`: re-run the job. A draft release gets its missing assets; a
   published one is left alone; Pages and `main` are only committed when they
   change.
+- `macos` (a macOS runner can wait long or be cancelled for capacity) or
+  `attach`: the release is out for Linux; macOS installs and `self-update`
+  fail with "SHA256SUMS has no single entry" until the build is attached.
+  Re-run the failed jobs: `attach` adds the archive, then rewrites
+  `SHA256SUMS` and `manifest.json` with its entry, and checks every checksum.
+
+## CI runs once per code
+
+`scripts/ci-fingerprint.sh` hashes the code of a commit: every tracked file
+except `docs/` (but the generated command reference and the error codes page,
+which code reads) and the top-level Markdown files. A CI run that ran and passed
+every code job uploads the artifact `ci-passed-<fingerprint>` (job `passed`,
+kept 90 days); `scripts/ci-passed.sh` finds it (runs of pull requests from
+forks never count). Then:
+
+- a later CI run of the same code (the pull request merged as it is, a commit
+  that changes only docs) skips the code jobs: only `changes`, `guide` and
+  `security` run, in a minute or two;
+- Release's `ci` accepts it at once, whichever commit it ran on.
+
+A rebase merge keeps the tree of the pull request's last CI run when `main` did
+not move meanwhile; otherwise the push to `main` runs everything. A new test
+that reads a file under `docs/` adds it to the script.
+
+## Worktrees
+
+`just worktree BRANCH [BASE]` creates `../RustCMS-<branch>` with a
+copy-on-write clone of `target/`: dependencies are not built again and the
+copy takes no disk until it changes. Never share one `CARGO_TARGET_DIR`
+between worktrees: cargo can reuse another worktree's build of a crate
+(stale code, false passes).
 
 ## The guide without a release
 

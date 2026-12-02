@@ -1,0 +1,67 @@
+# One release target (release.yml, jobs `target` and `macos`): built,
+# packaged, installed with the install script from the packaged asset, then an
+# application is created from the tag, built and tested, all on a native
+# runner. Uploads the archive as the artifact `asset-<target>`. The caller
+# checks the repository out first.
+name: Release target
+description: Build, package, install and test the rustcms command for one target
+inputs:
+  target:
+    description: Rust target triple
+    required: true
+  musl:
+    description: "true for the static Linux builds"
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@stable
+      with: { targets: "${{ inputs.target }}" }
+    - if: inputs.musl == 'true'
+      shell: bash
+      run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+    - shell: bash
+      env: { TARGET: "${{ inputs.target }}" }
+      run: cargo build --release --locked -p rustcms-cli --target "$TARGET"
+    - name: Package
+      shell: bash
+      env: { TARGET: "${{ inputs.target }}" }
+      run: |
+        set -eu
+        tag=$GITHUB_REF_NAME
+        out=target/$TARGET/release
+        mkdir -p "$RUNNER_TEMP/pkg" "$RUNNER_TEMP/mirror/$tag"
+        cp LICENSE-MIT LICENSE-APACHE "$RUNNER_TEMP/pkg/"
+        cp "$out/rustcms" "$RUNNER_TEMP/pkg/"
+        asset="rustcms-$tag-$TARGET.tar.gz"
+        tar -czf "$RUNNER_TEMP/mirror/$tag/$asset" -C "$RUNNER_TEMP/pkg" rustcms LICENSE-MIT LICENSE-APACHE
+        # Linux binaries are static (musl): they run on any distribution.
+        if [ "$RUNNER_OS" = Linux ]; then
+          file "$out/rustcms"
+          if ldd "$out/rustcms" 2>/dev/null | grep -q '=>'; then echo "dynamically linked"; exit 1; fi
+        fi
+        (cd "$RUNNER_TEMP/mirror/$tag" && { sha256sum "$asset" 2>/dev/null || shasum -a 256 "$asset"; } > SHA256SUMS)
+        echo "$tag" > "$RUNNER_TEMP/mirror/latest.txt"
+        echo "ASSET=$RUNNER_TEMP/mirror/$tag/$asset" >> "$GITHUB_ENV"
+    - name: Install with the install script
+      shell: bash
+      run: |
+        RUSTCMS_DOWNLOAD_BASE="file://$RUNNER_TEMP/mirror" RUSTCMS_LATEST_URL="file://$RUNNER_TEMP/mirror/latest.txt" \
+          RUSTCMS_INSTALL="$RUNNER_TEMP/rustcms" sh dist/install.sh
+        echo "$RUNNER_TEMP/rustcms/bin" >> "$GITHUB_PATH"
+    - name: An application from the tag builds and passes its tests
+      shell: bash
+      env: { TARGET: "${{ inputs.target }}" }
+      run: |
+        set -eu
+        rustcms --version | grep -F "${GITHUB_REF_NAME#v} ($TARGET)"
+        rustcms doctor
+        test "$(rustcms docs --print-path)" = "https://irisvn.github.io/RustCMS/v/${GITHUB_REF_NAME#v}/"
+        cd "$RUNNER_TEMP"
+        rustcms new demo
+        cd demo
+        grep -F "tag = \"$GITHUB_REF_NAME\"" Cargo.toml
+        cargo build --locked
+        cargo test --locked
+    - uses: actions/upload-artifact@v4
+      with: { name: "asset-${{ inputs.target }}", path: "${{ env.ASSET }}", if-no-files-found: error }
