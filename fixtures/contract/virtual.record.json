@@ -1,0 +1,19 @@
+{
+  "abilities": {
+    "delete": true,
+    "update": true,
+    "view": true
+  },
+  "data": {
+    "answers": [
+      {
+        "correct": true,
+        "id": 1,
+        "text": "A"
+      }
+    ],
+    "kind": "multi",
+    "title": "Q"
+  },
+  "key": "1"
+}

@@ -21,6 +21,8 @@ pub mod question {
         #[sea_orm(primary_key)]
         pub id: i32,
         pub title: String,
+        /// `single` unless sent (a column default the record's checks see).
+        #[sea_orm(default_value = "single")]
         pub kind: String,
         pub rows: Option<Json>,
     }
@@ -1027,4 +1029,66 @@ db_test!(only_a_user_who_may_write_it_is_held_to_it, |db: TestDb| async move {
     ]);
     let ctx = Ctx::new(db.conn().clone(), editor, admin_ctx.registry.clone());
     questions.update(&ctx, &q.key, data(json!({"kind": "multi"}))).await.unwrap();
+});
+
+db_test!(a_create_is_checked_against_the_columns_defaults, |db: TestDb| async move {
+    let (ctx, questions) = questions(&db).await;
+    // `kind` not sent: the column's default (`single`) is what is written, and checked.
+    let err = questions
+        .create(
+            &ctx,
+            data(json!({"title": "Q", "answers": [{"text": "A", "correct": true}, {"text": "B", "correct": true}]})),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(errors(err), [pair("answers", "needs exactly one correct answer")]);
+    use sea_orm::{EntityTrait, PaginatorTrait};
+    assert_eq!(question::Entity::find().count(db.conn()).await.unwrap(), 0);
+    let q =
+        questions.create(&ctx, data(json!({"title": "Q", "answers": [{"text": "A", "correct": true}]}))).await.unwrap();
+    assert_eq!(q.data["kind"], json!("single"));
+});
+
+db_test!(a_change_is_logged_even_when_the_value_before_could_not_be_loaded, |db: TestDb| async move {
+    let (ctx, questions) = questions(&db).await;
+    let q = questions
+        .create(
+            &ctx,
+            data(json!({"title": "unloadable", "kind": "multi", "answers": [{"text": "A", "correct": true}]})),
+        )
+        .await
+        .unwrap();
+    // Only the virtual field changes, and `load` fails: the save is still logged.
+    questions.update(&ctx, &q.key, data(json!({"answers": [{"text": "B", "correct": true}]}))).await.unwrap();
+    let entries = history(&db, &q.key).await;
+    let events: Vec<&str> = entries.iter().map(|(e, _)| e.as_str()).collect();
+    assert_eq!(events, ["created", "updated"]);
+    let change = &entries[1].1["answers"];
+    assert_eq!(change[0]["unloaded"], json!(true));
+    assert!(change[1]["digest"].is_string(), "{change}");
+});
+
+db_test!(virtual_fields_contract, |db: TestDb| async move {
+    let (ctx, questions) = questions(&db).await;
+    let q = questions
+        .create(&ctx, data(json!({"title": "Q", "kind": "multi", "answers": [{"text": "A", "correct": true}]})))
+        .await
+        .unwrap();
+    // The server↔SPA contract of a virtual field (vocabulary 28): its input, a
+    // record carrying its value, and one that could not load it.
+    let edit = questions.schema(&ctx, SchemaOperation::Edit, Some(&q.key)).await.unwrap();
+    let mut record = serde_json::to_value(questions.find(&ctx, &q.key).await.unwrap()).unwrap();
+    record["data"]["answers"][0]["id"] = json!(1);
+    let unloaded = questions
+        .create(
+            &ctx,
+            data(json!({"title": "unloadable", "kind": "multi", "answers": [{"text": "A", "correct": true}]})),
+        )
+        .await
+        .unwrap();
+    if db.backend() == rustcms_testing::Backend::Sqlite {
+        support::contract("virtual.schema.edit.json", &serde_json::to_value(&edit).unwrap());
+        support::contract("virtual.record.json", &record);
+        support::contract("virtual.record-unloaded.json", &serde_json::to_value(&unloaded).unwrap());
+    }
 });

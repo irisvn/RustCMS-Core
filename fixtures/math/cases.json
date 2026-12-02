@@ -1,6 +1,9 @@
 {
   "about": "Shared cases for rich text formulas (document version 4): the Rust parser (features/rich_text/math.rs) and the SPA (lib/math.ts) must give `mathml` (the formula's row) and `plain` for `latex`, or refuse it with `error` at character `at` (from 1).",
   "valid": [
+    { "latex": "\\frac{1}{\\frac{2}{3}}", "mathml": "<mrow><mfrac><mn>1</mn><mfrac><mn>2</mn><mn>3</mn></mfrac></mfrac></mrow>", "plain": "1/(2/3)" },
+    { "latex": "\\frac{2}{3}^2", "mathml": "<mrow><msup><mfrac><mn>2</mn><mn>3</mn></mfrac><mn>2</mn></msup></mrow>", "plain": "(2/3)^2" },
+    { "latex": "x^{\\frac{1}{2}}", "mathml": "<mrow><msup><mi>x</mi><mfrac><mn>1</mn><mn>2</mn></mfrac></msup></mrow>", "plain": "x^(1/2)" },
     { "latex": "3", "mathml": "<mrow><mn>3</mn></mrow>", "plain": "3" },
     { "latex": "3,5 + 1.25", "mathml": "<mrow><mn>3,5</mn><mo>+</mo><mn>1.25</mn></mrow>", "plain": "3,5+1.25" },
     { "latex": "1.000.000", "mathml": "<mrow><mn>1.000.000</mn></mrow>", "plain": "1.000.000" },
@@ -10,7 +13,7 @@
     { "latex": "2\\frac{1}{3}", "mathml": "<mrow><mn>2</mn><mfrac><mn>1</mn><mn>3</mn></mfrac></mrow>", "plain": "2 1/3" },
     { "latex": "\\frac{3}{4} + 2\\frac{1}{2}", "mathml": "<mrow><mfrac><mn>3</mn><mn>4</mn></mfrac><mo>+</mo><mn>2</mn><mfrac><mn>1</mn><mn>2</mn></mfrac></mrow>", "plain": "3/4+2 1/2" },
     { "latex": "\\frac{a+b}{2}", "mathml": "<mrow><mfrac><mrow><mi>a</mi><mo>+</mo><mi>b</mi></mrow><mn>2</mn></mfrac></mrow>", "plain": "(a+b)/2" },
-    { "latex": "\\frac{\\frac{1}{2}}{3}", "mathml": "<mrow><mfrac><mfrac><mn>1</mn><mn>2</mn></mfrac><mn>3</mn></mfrac></mrow>", "plain": "1/2/3" },
+    { "latex": "\\frac{\\frac{1}{2}}{3}", "mathml": "<mrow><mfrac><mfrac><mn>1</mn><mn>2</mn></mfrac><mn>3</mn></mfrac></mrow>", "plain": "(1/2)/3" },
     { "latex": "10^2", "mathml": "<mrow><msup><mn>10</mn><mn>2</mn></msup></mrow>", "plain": "10^2" },
     { "latex": "10^23", "mathml": "<mrow><msup><mn>10</mn><mn>2</mn></msup><mn>3</mn></mrow>", "plain": "10^23" },
     { "latex": "2^{10}", "mathml": "<mrow><msup><mn>2</mn><mn>10</mn></msup></mrow>", "plain": "2^10" },
@@ -46,10 +49,12 @@
     { "latex": "\\frac \\pi 2", "mathml": "<mrow><mfrac><mi>π</mi><mn>2</mn></mfrac></mrow>", "plain": "π/2" },
     { "latex": "  1 + 1  ", "mathml": "<mrow><mn>1</mn><mo>+</mo><mn>1</mn></mrow>", "plain": "1+1" },
     { "latex": "x\u0085+\u30001", "mathml": "<mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow>", "plain": "x+1" },
-    { "latex": "\\text{\ufeff}", "mathml": "<mrow><mtext>\ufeff</mtext></mrow>", "plain": "\ufeff" },
     { "latex": "{{{{{{{{1}}}}}}}}", "mathml": "<mrow><mrow><mrow><mrow><mrow><mrow><mrow><mrow><mrow><mn>1</mn></mrow></mrow></mrow></mrow></mrow></mrow></mrow></mrow></mrow>", "plain": "1" }
   ],
   "invalid": [
+    { "latex": "\\text{a\u202eb}", "error": "unexpected_character", "at": 8 },
+    { "latex": "\\text{\u200b}", "error": "unexpected_character", "at": 7 },
+    { "latex": "\\text{\ufeff}", "error": "unexpected_character", "at": 7 },
     { "latex": "", "error": "empty", "at": 1 },
     { "latex": "   ", "error": "empty", "at": 1 },
     { "latex": "\\foo", "error": "unknown_command", "at": 1 },

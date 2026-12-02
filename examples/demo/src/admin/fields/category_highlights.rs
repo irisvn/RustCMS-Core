@@ -59,7 +59,9 @@ impl VirtualField for Highlights {
             }
         };
         if items.len() > MAX_ITEMS {
+            // Refused before anything else: a long list is never walked.
             check.error("", format!("may not have more than {MAX_ITEMS} items"));
+            return Ok(Value::Null);
         }
         // Ids are the rows of this category only (anything else is refused).
         let own: Vec<i32> = match stored {

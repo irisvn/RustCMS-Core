@@ -174,8 +174,9 @@ export declare function useImageViewer(images: Array<{ id: string; name?: string
 export declare function useMediaAccess(): { library: boolean; upload: boolean };
 /**
  * Uploads like the forms: CSRF, one idempotency key for every attempt, two at
- * a time among extensions' uploads, a 429 sent again after `Retry-After`.
- * Throws the server's error.
+ * a time among extensions' uploads, a 429 sent again after `Retry-After`;
+ * never sent in another session than the one it was asked in (rejected with
+ * `session_changed`). Throws the server's error.
  */
 export declare function useMediaUpload(): (file: File, options?: { collection?: string; key?: string }) => Promise<MediaItem>;
 

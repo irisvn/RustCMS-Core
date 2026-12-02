@@ -1,6 +1,6 @@
 //! Virtual fields in writes (ADR 0046): taken out of the input before the
-//! field rules, checked after the hooks against the record as it will be
-//! written, saved after the record, its links and its rows, deleted with it.
+//! field rules, checked once the record, its links and its rows are written
+//! (against the record as written), saved after that, deleted with it.
 
 use rustcms_core::{AppResult, ValidationErrors};
 use sea_orm::DatabaseTransaction;
@@ -29,6 +29,9 @@ fn process_key() -> &'static [u8; 32] {
     })
 }
 
+/// Purpose of the key of virtual fields' audit digests (never another use's).
+const AUDIT_PURPOSE: &str = "rustcms/admin/virtual-field-audit/v1";
+
 /// Message of a stored value that no longer fits the record (generic: its
 /// details describe stored data the user may not read).
 const STALE: &str = "no longer fits this record: edit it";
@@ -52,8 +55,9 @@ impl<R: Resource> ResourceAdapter<R> {
         Ok(out)
     }
 
-    /// Checks the virtual fields of a write after the hooks, with `data` (as
-    /// the hooks left it) over the stored record (`stored`, on update), and
+    /// Checks the virtual fields of a write once the record is written, with
+    /// `written` (the record as stored now: hooks applied, column defaults
+    /// filled in), the record as it was (`stored`, on update), and
     /// the inputs the form's conditions hide before and after the write
     /// (from `apply_conditions`: the values the user's form holds, as for
     /// every input):
@@ -71,15 +75,13 @@ impl<R: Resource> ResourceAdapter<R> {
         txn: &DatabaseTransaction,
         op: Operation,
         sent: Vec<VirtualValue>,
-        data: &Data,
+        written: &Data,
         stored: Option<(&Model<R>, &Data)>,
         (hidden_before, hidden): (&std::collections::BTreeSet<String>, &std::collections::BTreeSet<String>),
     ) -> AppResult<(Vec<VirtualValue>, Vec<crate::engine::repeater::MediaReference>)> {
         if self.virtuals.is_empty() {
             return Ok(Default::default());
         }
-        let mut written = stored.map(|(_, record)| record.clone()).unwrap_or_default();
-        written.extend(data.iter().map(|(k, v)| (k.clone(), v.clone())));
         let nodes = self.rich_nodes.get().cloned();
         let mut errors = ValidationErrors::new();
         let mut media = Vec::new();
@@ -96,7 +98,7 @@ impl<R: Resource> ResourceAdapter<R> {
                 continue;
             }
             let mut check = Checker::new(v.name, nodes.clone(), &v.rich_nodes);
-            let value = v.handler.validate(ctx, txn, value, &written, stored.map(|(m, _)| m), &mut check).await?;
+            let value = v.handler.validate(ctx, txn, value, written, stored.map(|(m, _)| m), &mut check).await?;
             let (found, refs) = check.finish();
             if found.is_empty() {
                 media.extend(refs);
@@ -133,7 +135,7 @@ impl<R: Resource> ResourceAdapter<R> {
                 continue;
             }
             let mut check = Checker::new(v.name, nodes.clone(), &v.rich_nodes);
-            v.handler.validate(ctx, txn, value, &written, Some(model), &mut check).await?;
+            v.handler.validate(ctx, txn, value, written, Some(model), &mut check).await?;
             if check.has_errors() {
                 errors.add(v.name, STALE);
             }
@@ -178,18 +180,16 @@ impl<R: Resource> ResourceAdapter<R> {
                 continue;
             };
             let text = value.to_string();
-            // Keyed: never a plain hash a reader could look up (without a keyring,
-            // a key of this process: digests still compare within one write).
-            let digest = ctx.keyring().map_or_else(
-                |_| {
-                    use sha2::Digest;
-                    let mut hash = sha2::Sha256::new();
-                    hash.update(process_key());
-                    hash.update(text.as_bytes());
-                    hex::encode(hash.finalize())
-                },
-                |keyring| keyring.revision(&text),
-            );
+            // Keyed, with a key of its own: never a plain hash a reader could look up
+            // (without a keyring, a key of this process: digests still compare within
+            // one write).
+            let key = ctx.keyring().map_or_else(|_| *process_key(), |keyring| keyring.current().derive(AUDIT_PURPOSE));
+            let digest = {
+                use hmac::{KeyInit, Mac};
+                let mut mac = hmac::Hmac::<sha2::Sha256>::new_from_slice(&key).expect("HMAC takes keys of any length");
+                mac.update(text.as_bytes());
+                hex::encode(&mac.finalize().into_bytes()[..16])
+            };
             out.insert(
                 v.name.to_owned(),
                 serde_json::json!({ "virtual": true, "bytes": text.len(), "digest": digest }),

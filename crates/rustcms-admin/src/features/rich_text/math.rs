@@ -341,7 +341,8 @@ impl Parser {
         }
     }
 
-    /// `\text{…}`: characters up to `}`, none of `{`, `}`, `\`.
+    /// `\text{…}`: characters up to `}`, none of `{`, `}`, `\`, nor control or
+    /// invisible format characters.
     fn text(&mut self) -> Result<MathNode, FormulaError> {
         self.skip_space();
         let open = self.at;
@@ -358,7 +359,7 @@ impl Parser {
                     break;
                 }
                 Some('{' | '\\') => return Err(fail("unexpected_character", self.at)),
-                Some(c) if c.is_control() => return Err(fail("unexpected_character", self.at)),
+                Some(c) if c.is_control() || is_format(c) => return Err(fail("unexpected_character", self.at)),
                 Some(c) => {
                     text.push(c);
                     self.at += 1;
@@ -416,9 +417,44 @@ fn tag(name: &str, text: &str, out: &mut String) {
     out.push_str(&format!("<{name}>{}</{name}>", escape(text)));
 }
 
-/// More than one item: written in parentheses where precedence would be lost.
+/// More than one item, or a fraction: written in parentheses where precedence
+/// would be lost (`(1+2)/3`, `1/(2/3)`, `(2/3)^2`).
 fn compound(node: &MathNode) -> bool {
-    matches!(node, MathNode::Row(items) if items.len() > 1)
+    match node {
+        MathNode::Row(items) if items.len() == 1 => compound(&items[0]),
+        MathNode::Row(items) => items.len() > 1,
+        MathNode::Fraction(..) => true,
+        _ => false,
+    }
+}
+
+/// Invisible format characters (Unicode general category Cf): refused in
+/// `\text{…}`, where they could make a formula read other than it is (`U+202E`
+/// reverses what follows). The panel refuses the same list (`lib/math.ts`).
+fn is_format(c: char) -> bool {
+    matches!(
+        u32::from(c),
+        0xAD | 0x600..=0x605
+            | 0x61C
+            | 0x6DD
+            | 0x70F
+            | 0x890..=0x891
+            | 0x8E2
+            | 0x180E
+            | 0x200B..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x2064
+            | 0x2066..=0x206F
+            | 0xFEFF
+            | 0xFFF9..=0xFFFB
+            | 0x110BD
+            | 0x110CD
+            | 0x13430..=0x1343F
+            | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A
+            | 0xE0001
+            | 0xE0020..=0xE007F
+    )
 }
 
 fn plain(node: &MathNode, out: &mut String) {

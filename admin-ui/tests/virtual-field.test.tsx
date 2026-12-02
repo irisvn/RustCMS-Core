@@ -7,7 +7,7 @@ import { type UseFormReturn, useForm } from "react-hook-form";
 import type { InputSchema } from "@/api/types";
 import { registerField, reactField, resetWidgets } from "@/lib/widgets";
 import { Components } from "@/renderers/form";
-import { FieldEntry } from "@/renderers/virtual-field";
+import { FieldEntry, sharedValues } from "@/renderers/virtual-field";
 import { t } from "@/i18n";
 import { type FormValues, defaultValues, fromFormValue, payloadOf, toFormValue } from "@/schema/form";
 
@@ -176,5 +176,48 @@ describe("on view pages", () => {
     registerField("acme/plain", { edit: (() => null) as never }, { ui: 6 }, 6);
     const { container } = render(<FieldEntry name="x" label="X" widget="acme/plain" value={1} record={{}} />);
     expect(container.innerHTML).toBe("");
+  });
+});
+
+describe("the values a field reads", () => {
+  const text = (name: string, extra: Record<string, unknown> = {}) => ({
+    type: "text_input", name, label: name, valueType: "string", nullable: true, disabled: false, rules: [], columnSpan: 1, ...extra,
+  }) as unknown as InputSchema;
+  const repeater = (name: string, components: InputSchema[]) => ({
+    type: "repeater", name, label: name, valueType: "json", nullable: true, disabled: false, rules: [], columnSpan: 1,
+    repeater: { components, relationship: false },
+  }) as unknown as InputSchema;
+
+  it("never carry a password or a write-only value, in rows at any depth either", () => {
+    const inner = repeater("codes", [text("code"), text("secret_code", { writeOnly: true })]);
+    const rows = repeater("rows", [text("label"), text("pin", { mode: "password" }), inner]);
+    const all = [text("title"), text("password", { mode: "password" }), rows];
+    const wire = {
+      title: "T",
+      password: "hunter2",
+      rows: [{ label: "a", pin: "1234", codes: [{ code: "c", secret_code: "s" }] }],
+    };
+    const values: FormValues = Object.fromEntries(all.map((i) => [i.name, toFormValue(i, wire[i.name as keyof typeof wire])]));
+    const shared = sharedValues(all, values);
+    expect(shared).toEqual({ title: "T", rows: [{ label: "a", codes: [{ code: "c" }] }] });
+    expect(JSON.stringify(shared)).not.toMatch(/hunter2|1234|"s"/);
+  });
+});
+
+describe("the contract of a virtual field (vocabulary 28)", () => {
+  it("reads the server's input and records: a value it loaded, none it could not", async () => {
+    const schema = (await import("../../fixtures/contract/virtual.schema.edit.json")).default as unknown as { form: { components: unknown[] } };
+    const record = (await import("../../fixtures/contract/virtual.record.json")).default as { data: Record<string, unknown> };
+    const unloaded = (await import("../../fixtures/contract/virtual.record-unloaded.json")).default as { data: Record<string, unknown>; unloaded: string[] };
+    const field = (schema.form.components as InputSchema[]).find((c) => c.name === "answers")!;
+    expect(field.type).toBe("virtual");
+    expect(field.widget).toBe("acme/answers");
+    registerField("acme/answers", { edit: AnswersEdit as never }, { ui: 6 }, 6);
+    expect(fromFormValue(field, toFormValue(field, record.data.answers))).toEqual(record.data.answers);
+    // Not loaded: held as "" and never sent, even when the form is submitted whole.
+    expect(unloaded.unloaded).toEqual(["answers"]);
+    const held = toFormValue(field, unloaded.data.answers);
+    expect(held).toBe("");
+    expect(payloadOf([field], { answers: held })).toEqual({});
   });
 });

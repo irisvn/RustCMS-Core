@@ -7,7 +7,7 @@ import type { Editor } from "@tiptap/core";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { useState } from "react";
-import { SessionContext } from "@/api/context";
+import { SessionContext, useSession } from "@/api/context";
 import type { RichNodeSchema } from "@/api/types";
 import { createSession } from "@/app/session";
 import { FormField, RepeaterRow } from "@/components/form-parts";
@@ -38,6 +38,17 @@ const server = setupServer(
     ] }] },
     table: { columns: [] },
   })),
+  // A field the user may change on existing records only: absent from the create form.
+  http.get("*/admin/api/resources/quizzes/schema", ({ request }) => {
+    const view = new URL(request.url).searchParams.get("operation") === "view";
+    return HttpResponse.json({
+      schemaVersion: 1, vocabularyVersion: 1, resource: { slug: "quizzes" }, operation: view ? "view" : "create", abilities: {},
+      form: { columns: 1, components: view
+        ? [{ type: "rich_editor", name: "notes", label: "Notes", rules: [], richNodes: [KBD], disabled: true }]
+        : [{ type: "text_input", name: "title", label: "Title", rules: [] }] },
+      table: { columns: [] },
+    });
+  }),
   http.post("*/admin/api/media", async () => {
     uploads++;
     if (busyFirst && uploads === 1) return HttpResponse.json({ message: "busy", code: "too_many_requests" }, { status: 429, headers: { "Retry-After": "1" } });
@@ -91,6 +102,12 @@ describe("RichEditor", () => {
     await waitFor(() => expect(changes.at(-1)).toBeNull());
   });
 
+  it("borrows a field the create form lacks from the view page", async () => {
+    render(<Providers><RichEditor id="notes" label="Notes" value={null} field={{ resource: "quizzes", name: "notes" }} onChange={() => {}} /></Providers>);
+    await screen.findByRole("textbox", { name: "Notes" });
+    expect(screen.getByRole("button", { name: "Insert an element" })).toBeTruthy();
+  });
+
   it("takes no application element without a field, and draws documents read-only", async () => {
     render(<Providers><RichEditor id="a" label="Plain" value={null} onChange={() => {}} /></Providers>);
     await screen.findByRole("textbox", { name: "Plain" });
@@ -132,6 +149,25 @@ describe("MediaField", () => {
     const item = await upload!(new File(["png"], "a.png", { type: "image/png" }), { collection: "post-content" });
     expect(item.id).toBe(ID);
     expect(uploads).toBe(2);
+  });
+
+  it("never sends a file in another session than the one it was asked in", async () => {
+    busyFirst = true;
+    let upload: ReturnType<typeof useMediaUpload> | null = null;
+    let session: ReturnType<typeof useSession> | null = null;
+    function Host() {
+      upload = useMediaUpload();
+      session = useSession();
+      return null;
+    }
+    render(<Providers><Host /></Providers>);
+    await waitFor(() => expect(upload).not.toBeNull());
+    const pending = upload!(new File(["png"], "a.png", { type: "image/png" }));
+    // Refused (429) once: while it waits to be sent again, the session changes.
+    await waitFor(() => expect(uploads).toBe(1));
+    session!.api.resetCsrf();
+    await expect(pending).rejects.toMatchObject({ status: 409, body: { code: "session_changed" } });
+    expect(uploads).toBe(1);
   });
 });
 

@@ -31,6 +31,18 @@ impl MigrationTrait for Migration {
                 )
                 .to_owned(),
         )
+        .await?;
+        // A category's highlights in order (PostgreSQL and SQLite index no foreign key by themselves).
+        create_index(
+            manager,
+            CategoryHighlights::Table,
+            Index::create()
+                .name("category_highlights_category_id_position_idx")
+                .table(CategoryHighlights::Table)
+                .col(CategoryHighlights::CategoryId)
+                .col(CategoryHighlights::Position)
+                .to_owned(),
+        )
         .await
     }
 

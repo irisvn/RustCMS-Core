@@ -14,14 +14,17 @@ All notable changes are documented here. The format follows
   `Resource::virtual_fields()` (`Virtual::of::<H>()`: label, readable,
   creatable, updatable, required, audit_redact, rich_nodes, collection) and
   placed with `VirtualInput::make(name)`; the handler (`VirtualField`) has
-  `load`, `initial`, `validate` (after the hooks, against the record as it
-  will be written; rich text and media through `Checker`), `save` (after the
-  record, its links and rows, before the media check and `after_save`, one
-  transaction) and `delete` (every deletion for good). A dependency changed
+  `load`, `initial`, `validate` (once the record, its links and rows are
+  written, against the record as written, column defaults included; rich
+  text and media through `Checker`), `save` (right after, before the media
+  check and `after_save`, one transaction) and `delete` (every deletion for good). A dependency changed
   without the field re-checks the stored value (new code
   `virtual_field_stale`). One record's reads and the response after a save
-  load it (`Envelope::unloaded` when it fails); audit logs a keyed digest
-  when it changes. `Ctx::lock_record` for other writers of its tables;
+  load it, within the request's deadline (`Envelope::unloaded` when it fails
+  or runs out of time); audit logs a digest keyed for this use only when it
+  changes (also when its value before could not be loaded). The extension's
+  `values` leave out secrets, passwords and write-only inputs, inside repeater
+  rows too. `Ctx::lock_record` for other writers of its tables;
   `CustomEntry` may name a virtual field. Boot refuses virtual fields in rows,
   as a relationship repeater's rows, and read by other inputs' conditions,
   rules or reactions. Demo: a category's highlights. Guide: virtual fields.
@@ -31,7 +34,8 @@ All notable changes are documented here. The format follows
   field's application elements and media collection, `toolbar="compact"`)
   and `RichTextView`; `MediaField`, `MediaPicker`, `MediaThumb`,
   `useImageViewer`, `useMediaAccess` and `useMediaUpload()` (CSRF, idempotency
-  key, two at a time, 429 sent again); `FormField`, `FieldError`,
+  key, two at a time, 429 sent again, never in another session than the one
+  it was asked in); `FormField`, `FieldError`,
   `RepeaterRow`, `IconButton`; `Dialog` gains `footer` and `size`. The SDK
   adds the `RichDocument` and `MediaItem` types. The forms' fields and
   repeater rows use the same parts. Demo: the React page's *Form widgets*
@@ -44,7 +48,9 @@ All notable changes are documented here. The format follows
   `document_formula_missing`, `max_formulas`), at most 1,000 per document, 1,000 characters and 8 levels
   each. `to_html` writes MathML (`<math display="inline|block"
   displaystyle="true">` with the LaTeX in a TeX annotation, no style) that
-  browsers draw as it is; `outline` uses the formula's plain text. Panel: a
+  browsers draw as it is; `outline` uses the formula's plain text
+  (parenthesized where a fraction would read otherwise: `1/(2/3)`, `(2/3)^2`).
+  `\text{…}` refuses invisible format characters (`U+200B`, `U+202E`, …). Panel: a
   **Formula** (Σ) button and dialog (palette, LaTeX, errors as typed, live
   preview, inside the text or on its own line), formulas drawn as MathML in
   the editor and on view pages, kept when exported HTML is pasted. Documents
@@ -53,9 +59,11 @@ All notable changes are documented here. The format follows
   (formulas, formulas on a frontend), error codes.
 
 ### Changed
-- Admin vocabulary 28 (`InputType::Virtual`); `Envelope` gains `unloaded`;
-  `DynResource` gains `has_virtual_fields` and `lock_record` (implementations
-  outside the crate add them). `SDK_UI` is 6 (`rustcms make:sdk`,
+- Admin vocabulary 28 (`InputType::Virtual`); `Envelope` gains `unloaded`
+  (a public field: code building an `Envelope` literal adds
+  `unloaded: Vec::new()`); `DynResource` gains `has_virtual_fields`,
+  `lock_record` and `find_key` (implementations outside the crate add them);
+  a record's history checks access with `find_key` (no virtual field loaded). `SDK_UI` is 6 (`rustcms make:sdk`,
   `Requires { ui: 6 }`).
 - Extensions: `SDK_UI` is 5. Bundles built for `ui` 1 to 4 keep working; to
   use the new widgets, copy the SDK (`rustcms make:sdk`), set

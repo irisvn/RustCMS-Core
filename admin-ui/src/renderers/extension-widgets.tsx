@@ -3,7 +3,7 @@
 // extension's own editors look and behave as the forms do. Nothing here
 // writes: the extension's route (and the server's checks there) does.
 import { useCallback, useMemo } from "react";
-import { ApiError } from "@/api/client";
+import { ApiError, sessionReset } from "@/api/client";
 import { useSession } from "@/api/context";
 import { useSchema } from "@/api/queries";
 import type { ComponentSchema, MediaItem, RichNodeSchema } from "@/api/types";
@@ -38,7 +38,8 @@ function find(components: ComponentSchema[] | undefined, name: string): Componen
 /**
  * The application nodes (`richNodes`) and media collection of `field`, read
  * from its resource's schema as the forms read them: the create form, else the
- * view page (a user who may not create records). Nothing when no field is
+ * view page (a user who may not create records, or a field only existing
+ * records take). Nothing when no field is
  * named, or while the schema loads; a field that does not exist is reported
  * once in the console.
  */
@@ -47,12 +48,20 @@ export function useRichField(field?: RichFieldRef): { nodes: RichNodeSchema[]; c
   const resource = field?.resource ?? "";
   const name = field?.name ?? "";
   const create = useSchema(resource, "create", undefined, { enabled: !!resource });
-  const view = useSchema(resource, "view", undefined, { enabled: !!resource && !!create.error });
+  const inCreate = useMemo(
+    () => (create.data ? find(create.data.form.components, name) : null),
+    [create.data, name],
+  );
+  // The view page's when the create form fails or holds no such field (one the
+  // user may change on existing records only).
+  const needView = !!resource && (!!create.error || (!!create.data && !inCreate));
+  const view = useSchema(resource, "view", undefined, { enabled: needView });
   return useMemo(() => {
     if (!resource) return { nodes: NONE, ready: true };
-    const schema = create.data ?? view.data;
+    if (!inCreate && needView && !view.data && !view.error) return { nodes: NONE, ready: false };
+    const schema = inCreate ? create.data : view.data;
     if (!schema) return { nodes: NONE, ready: !!create.error && !!view.error };
-    const found = find(schema.form.components, name) ?? find(schema.infolist?.components, name);
+    const found = inCreate ?? find(schema.form.components, name) ?? find(schema.infolist?.components, name);
     if (!found) {
       console.warn(`rustcms: ${resource}.${name} is not a rich text field the user can see`);
       return { nodes: NONE, ready: true };
@@ -60,7 +69,7 @@ export function useRichField(field?: RichFieldRef): { nodes: RichNodeSchema[]; c
     const nodes = ("richNodes" in found && found.richNodes) || NONE;
     const collection = "collection" in found && typeof found.collection === "string" ? found.collection : undefined;
     return { nodes, collection, ready: true };
-  }, [resource, name, create.data, create.error, view.data, view.error]);
+  }, [resource, name, create.data, create.error, inCreate, needView, view.data, view.error]);
 }
 
 /**
@@ -169,9 +178,16 @@ export function useMediaUpload() {
   const session = useSession();
   return useCallback(async (file: File, options: { collection?: string; key?: string } = {}): Promise<MediaItem> => {
     const key = options.key ?? crypto.randomUUID();
+    // The session it was asked in: never sent in another one (a sign-out and
+    // another account's sign-in while it waited its turn or a retry), as the forms' queues.
+    const epoch = session.api.epoch;
+    const send = () => {
+      if (session.api.epoch !== epoch) throw sessionReset();
+      return uploadMedia(session.api, file, key, options.collection);
+    };
     for (let attempt = 0; ; attempt++) {
       try {
-        return await inTurn(() => uploadMedia(session.api, file, key, options.collection));
+        return await inTurn(send);
       } catch (e) {
         if (!(e instanceof ApiError) || e.status !== 429 || attempt >= AUTO_RETRIES) throw e;
         await new Promise((resolve) => setTimeout(resolve, (e.body.retryAfter ?? DEFAULT_RETRY_AFTER) * 1000));

@@ -307,8 +307,10 @@ edit: save through your own route, where the server checks what it receives
 - **`useMediaUpload()`** returns `upload(file, { collection })`, which uploads
   as the forms do: the session's CSRF token, one idempotency key for every
   attempt, at most two at a time among extensions' uploads (each form keeps
-  its own count), a 429 sent again after `Retry-After`. It
-  resolves to the stored `MediaItem` and rejects with the server's error.
+  its own count), a 429 sent again after `Retry-After`, and never in another
+  session than the one it was asked in (a sign-out and another sign-in while
+  it waits rejects it with `session_changed`). It resolves to the stored
+  `MediaItem` and rejects with the server's error.
 - **`FormField`**: a field's label (`*` with `required`), help and error, tied
   to the control with `{id}-help` and `{id}-error`; give a function to receive
   the control's `aria-invalid` and `aria-describedby`. **`FieldError`** is the

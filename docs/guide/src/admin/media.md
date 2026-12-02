@@ -487,7 +487,7 @@ closed language the server checks on every write:
 | `\frac{3}{4}`, `\frac34`, `2\frac{1}{3}` | a fraction, a mixed number |
 | `10^{2}`, `x^2`, `a_{1}`, `a_1^2` | exponents and subscripts (one character, or a group in braces) |
 | `\sqrt{16}` | a square root |
-| `5 \text{cm}^2`, `\text{Area} = 12` | plain text: units, words (no command, brace or backslash inside) |
+| `5 \text{cm}^2`, `\text{Area} = 12` | plain text: units, words (no command, brace or backslash inside, nor invisible format characters such as `U+200B` or `U+202E`) |
 | `{ … }` | a group |
 
 Anything else is refused: an unknown command (`\left`, `\int`, …), a character
@@ -719,8 +719,9 @@ TeX annotation, which browsers do not show:
   is the stored LaTeX, in the closed language above.
 
 `outline` and heading ids use a formula's plain text (`\frac{1}{2}` → `1/2`,
-`2\frac{1}{3}` → `2 1/3`, `10^{2}` → `10^2`, `\sqrt{16}` → `√(16)`), also
-returned by `Formula::to_plain`.
+`2\frac{1}{3}` → `2 1/3`, `10^{2}` → `10^2`, `\sqrt{16}` → `√(16)`,
+`\frac{1}{\frac{2}{3}}` → `1/(2/3)`, `\frac{2}{3}^2` → `(2/3)^2`), also returned
+by `Formula::to_plain`.
 
 No attribute outside this closed set is written. `to_html(&doc, &|id|
 Some(url))` keeps its 0.9 signature (figures without sizes).

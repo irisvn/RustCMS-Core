@@ -68,6 +68,16 @@ function trimSpace(text: string): string {
 }
 // Rust's `char::is_control` (general category Cc).
 const isControl = (c: string) => /^\p{Cc}$/u.test(c);
+// Invisible format characters (general category Cf), refused in `\text{…}`: the
+// server's list (`is_format` in `math.rs`), not `\p{Cf}` (whose Unicode version may differ).
+const FORMAT: [number, number][] = [[0xad, 0xad], [0x600, 0x605], [0x61c, 0x61c], [0x6dd, 0x6dd], [0x70f, 0x70f],
+  [0x890, 0x891], [0x8e2, 0x8e2], [0x180e, 0x180e], [0x200b, 0x200f], [0x202a, 0x202e], [0x2060, 0x2064],
+  [0x2066, 0x206f], [0xfeff, 0xfeff], [0xfff9, 0xfffb], [0x110bd, 0x110bd], [0x110cd, 0x110cd], [0x13430, 0x1343f],
+  [0x1bca0, 0x1bca3], [0x1d173, 0x1d17a], [0xe0001, 0xe0001], [0xe0020, 0xe007f]];
+const isFormat = (c: string) => {
+  const code = c.codePointAt(0)!;
+  return FORMAT.some(([from, to]) => code >= from && code <= to);
+};
 const fail = (code: FormulaErrorCode, at: number) => new FormulaError(code, at + 1);
 
 class Parser {
@@ -207,7 +217,7 @@ class Parser {
         this.at++;
         break;
       }
-      if (c === "{" || c === "\\" || isControl(c)) throw fail("unexpected_character", this.at);
+      if (c === "{" || c === "\\" || isControl(c) || isFormat(c)) throw fail("unexpected_character", this.at);
       text += c;
       this.at++;
     }
@@ -254,7 +264,9 @@ export function mathmlOf(node: MathNode): string {
   }
 }
 
-const compound = (node: MathNode) => node.kind === "row" && node.items.length > 1;
+// More than one item, or a fraction: in parentheses where precedence would be lost (`1/(2/3)`, `(2/3)^2`).
+const compound = (node: MathNode): boolean =>
+  node.kind === "row" ? (node.items.length === 1 ? compound(node.items[0]!) : node.items.length > 1) : node.kind === "fraction";
 
 /** The formula as plain text (`3/4 + 2 1/2` → `3/4+2 1/2`), as the server writes it. */
 export function plainOf(node: MathNode): string {
