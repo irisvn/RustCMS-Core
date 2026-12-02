@@ -1,7 +1,28 @@
 # Release notes
 
-RustCMS is in pre-release. The current version is **0.14.1**; 0.1.0-alpha.0
+RustCMS is in pre-release. The current version is **0.15.0**; 0.1.0-alpha.0
 was the first published one.
+
+## 0.15.0
+
+Read the [upgrade guide](upgrade.md#from-0141-to-0150) first: no framework
+migration, schema vocabulary 28, SDK `ui` 6, rich text documents in version 4,
+and a few Rust API changes. The features of this release were contributed by
+@giangittb112000 and reworked after review.
+
+- **Virtual fields**: a field of a record's form without a column, drawn by
+  your React extension and stored in your own tables inside the record's
+  save: one form, one save, the panel's rules kept
+  ([Virtual fields](admin/virtual-fields.md)).
+- **Formulas in rich text**: fractions, mixed numbers, exponents, roots and
+  signs, written from a dialog with a live preview, checked on the server and
+  rendered as MathML ([Media and rich text](admin/media.md#formulas)).
+- **The forms' widgets for extensions**: the rich text editor, the media
+  field and library, field frames and repeater rows, for editors of your own
+  ([React pages](admin/react-pages.md#form-widgets)).
+- **Panel**: the system pages, the import page and relation panels use the
+  list's tables and filters; the audit log's and the queue's filters sit at
+  the top of their card.
 
 ## 0.14.1
 

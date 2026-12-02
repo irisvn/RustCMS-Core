@@ -6,6 +6,8 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.15.0] — 2026-12-02
+
 ### Added
 - Virtual fields (ADR 0046, vocabulary 28, SDK `ui` 6): a field of a record's
   form without a column, drawn by an extension (`registerField`, with the

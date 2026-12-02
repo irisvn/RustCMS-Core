@@ -29,6 +29,37 @@
    To upgrade to another version than the command's, install that command
    first (`rustcms self-update --version vX.Y.Z`).
 
+## From 0.14.1 to 0.15.0
+
+No migration of the framework: `rustcms upgrade`, then build. **Rollback:**
+install 0.14.1 again; documents saved with a formula (version 4) are then shown
+read-only in the panel and refused by `rich_text::parse`, and code using
+virtual fields goes back with the binary (your tables stay as they are).
+
+- **Rich text version 4.** Documents with a formula are written in version 4;
+  others are still written in version 1 to 3, so older readers keep working.
+  `rich_text::VERSION` is 4 and `Node` gains `Math` and `MathBlock` (it is
+  `#[non_exhaustive]`: a `match` already has a `_` arm). A frontend that
+  sanitizes the HTML of `to_html` allows MathML (see
+  [formulas on a frontend](admin/media.md#formulas-on-a-frontend)). New error
+  codes: `document_formula`, `document_formula_missing`, `max_formulas`.
+- **Extensions.** The SDK is at `ui` 6 (`ui` 5: the forms' widgets; `ui` 6:
+  `registerField`). Bundles built for `ui` 1 to 4 keep working unchanged. To
+  use the new widgets or virtual fields, copy the SDK again
+  (`rustcms make:sdk`), declare `Requires { ui: 6 }` and rebuild.
+- **Rust API.**
+  - `Envelope` gains a public `unloaded` field: code building an `Envelope`
+    with a struct literal adds `unloaded: Vec::new()`.
+  - `DynResource` (implemented by the engine only) gains `has_virtual_fields`,
+    `lock_record` and `find_key`. Only code that implements it is affected.
+  - `rustcms::admin::*` also exports `Virtual`, `VirtualField`, `VirtualInput`
+    and `Checker`: a glob import that brings in another item of the same name
+    needs a path.
+- **Schema (vocabulary 28).** `InputSchema` gains the type `virtual` (with
+  `widget`), envelopes may carry `unloaded`, and a new error code
+  `virtual_field_stale`. A client on an older vocabulary shows forms
+  read-only.
+
 ## From 0.14.0 to 0.14.1
 
 No migration of the framework and no API change: `rustcms upgrade`, then build.
