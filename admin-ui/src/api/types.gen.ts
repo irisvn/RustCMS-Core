@@ -1283,7 +1283,8 @@ labels?: { [key in string]: string },
 counts?: { [key in string]: number }, 
 /**
  * Virtual fields (ADR 0046) the user may read whose value could not be
- * loaded (an error, or the time a response after a write has): absent
+ * loaded (an error, or out of time: the request's deadline on a read,
+ * what is left of the response's budget after a write): absent
  * from `data`; a client never sends a field it did not load.
  */
 unloaded?: Array<string>, };
