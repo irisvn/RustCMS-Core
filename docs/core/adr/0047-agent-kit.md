@@ -22,7 +22,9 @@ and an application may use a release tag, a branch or a local checkout.
    links and images made absolute URLs of that version, `{#id}` removed, the
    home page turned into contents), `llms.txt` (the sidebar's pages in order,
    one-line summaries) and `llms-full.txt`. Blocks come from markdown-it
-   (the major VitePress bundles) with VitePress's snippet rule ported, so
+   (the major VitePress bundles) with VitePress's snippet rule ported and
+   its containers (markdown-it-container) registered in its order; front
+   matter is masked, so
    code, lists, quotes and imports are what VitePress sees; inside prose,
    code spans, link titles, angle and parenthesized destinations, reference
    definitions and HTML attributes are scanned in order; the sidebar is
