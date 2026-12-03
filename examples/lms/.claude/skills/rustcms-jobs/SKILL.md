@@ -3,7 +3,7 @@ name: rustcms-jobs
 description: Add background jobs, scheduled (periodic) work or mail to this RustCMS application. Use when the user asks for work that runs later, on a schedule, or sends email.
 ---
 
-# Jobs, schedules and mail (RustCMS 0.16.0)
+# Jobs, schedules and mail (RustCMS 0.17.0)
 
 1. Work that runs later: `rustcms make:job SendWelcome` (registered for you);
    dispatch it from a service or a handler. `serve` runs the workers.

@@ -3,7 +3,7 @@ name: rustcms-extension
 description: Customize the RustCMS admin panel in this application with custom pages, slots, widgets, React pages, admin routes or realtime events. Use when the user asks for a screen or behaviour that resources alone do not give.
 ---
 
-# Extending the admin panel (RustCMS 0.16.0)
+# Extending the admin panel (RustCMS 0.17.0)
 
 1. Pick the smallest tool: a template page (`rustcms make:page ReportPage`),
    a script page (`--script`), or a React page (`--react`, built with npm in

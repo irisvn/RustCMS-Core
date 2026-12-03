@@ -1,7 +1,23 @@
 # Release notes
 
-RustCMS is in pre-release. The current version is **0.16.0**; 0.1.0-alpha.0
+RustCMS is in pre-release. The current version is **0.17.0**; 0.1.0-alpha.0
 was the first published one.
+
+## 0.17.0
+
+Read the [upgrade guide](upgrade.md#from-0160-to-0170) first: no migration,
+one change to the API (`AppError::Internal` holds an `InternalError`).
+
+- **The debug page**: with `APP_DEBUG=true` and `APP_ENV=local`, a server
+  error seen from the same machine shows its type, message, where it was
+  made, the source around that line, its causes and the request; fetch
+  requests get the same details as JSON, and the admin panel shows them
+  under the error. A button copies the error as Markdown, ready for an AI
+  assistant ([the debug page](basics/errors.md#the-debug-page)). Production
+  is unchanged.
+- **Internal errors keep where they were made**: `AppError::internal` and `?`
+  record the location, `AppError::internal_error` keeps the error's causes,
+  and the log line of an internal error names its location.
 
 ## 0.16.0
 

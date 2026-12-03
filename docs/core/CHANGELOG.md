@@ -6,6 +6,8 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.17.0] — 2026-12-03
+
 ### Added
 - The local debug page (ADR 0048, after Laravel for Rust's): with
   `APP_DEBUG=true`, `APP_ENV=local` and a loopback client, a 500 from
