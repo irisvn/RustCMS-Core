@@ -40,6 +40,16 @@ struct Root {
     path: PathBuf,
     /// Cargo's registry: the first component under it is the index, not shown.
     registry: bool,
+    /// The directory, opened once: files are read through it, so swapping
+    /// the root (or a parent) for a link afterwards changes nothing.
+    dir: Option<cap_std::fs::Dir>,
+}
+
+impl Root {
+    fn open(path: PathBuf, registry: bool) -> Self {
+        let dir = cap_std::fs::Dir::open_ambient_dir(&path, cap_std::ambient_authority()).ok();
+        Self { path, registry, dir }
+    }
 }
 
 /// The canonical directories source may be read from.
@@ -54,7 +64,7 @@ fn roots() -> Vec<Root> {
         if let Some(path) = path.and_then(|p| p.canonicalize().ok())
             && !roots.iter().any(|r: &Root| r.path == path)
         {
-            roots.push(Root { path, registry });
+            roots.push(Root::open(path, registry));
         }
     };
     add(
@@ -111,14 +121,25 @@ fn shown(path: &Path, root: &Root) -> String {
 fn read(path: &Path, root: &Root) -> Option<String> {
     use cap_std::fs::OpenOptionsExt as _;
     let relative = path.strip_prefix(&root.path).ok()?;
-    let dir = cap_std::fs::Dir::open_ambient_dir(&root.path, cap_std::ambient_authority()).ok()?;
+    let dir = root.dir.as_ref()?;
     let mut options = cap_std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
     options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     let file = dir.open_with(relative, &options).ok()?;
-    if !file.metadata().ok()?.is_file() {
+    let opened = file.metadata().ok()?;
+    // cap-std may resolve the last link itself (the flag does not stop it):
+    // the name, not followed, must be a regular file, the very one opened.
+    let named = dir.symlink_metadata(relative).ok()?;
+    if !opened.is_file() || !named.is_file() {
         return None;
+    }
+    #[cfg(unix)]
+    {
+        use cap_std::fs::MetadataExt as _;
+        if (named.dev(), named.ino()) != (opened.dev(), opened.ino()) {
+            return None;
+        }
     }
     let mut bytes = Vec::new();
     file.into_std().take(MAX_SOURCE).read_to_end(&mut bytes).ok()?;
@@ -246,7 +267,7 @@ mod tests {
         let fifo = dir.path().join("pipe.rs");
         assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
         assert!(resolve(fifo.to_str().unwrap()).is_none(), "not a regular file");
-        let root = Root { path: dir.path().canonicalize().unwrap(), registry: false };
+        let root = Root::open(dir.path().canonicalize().unwrap(), false);
         assert!(read(&root.path.join("pipe.rs"), &root).is_none(), "opened without blocking, refused");
     }
 
@@ -258,7 +279,7 @@ mod tests {
         let root_dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
         let outside = tempfile::tempdir().unwrap();
         std::fs::write(outside.path().join("lib.rs"), "SECRET").unwrap();
-        let root = Root { path: root_dir.path().canonicalize().unwrap(), registry: false };
+        let root = Root::open(root_dir.path().canonicalize().unwrap(), false);
         std::fs::create_dir(root.path.join("src")).unwrap();
         std::fs::write(root.path.join("src/lib.rs"), "fn main() {}").unwrap();
         let resolved = root.path.join("src/lib.rs");
@@ -266,6 +287,35 @@ mod tests {
         std::fs::remove_dir_all(root.path.join("src")).unwrap();
         std::os::unix::fs::symlink(outside.path(), root.path.join("src")).unwrap();
         assert_eq!(read(&resolved, &root), None, "the link leaves the root");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_swapped_for_a_link_after_resolving_is_not_read() {
+        let root_dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let root = Root::open(root_dir.path().canonicalize().unwrap(), false);
+        std::fs::write(root.path.join(".env"), "APP_KEY=secret").unwrap();
+        std::fs::write(root.path.join("main.rs"), "fn main() {}").unwrap();
+        let resolved = root.path.join("main.rs");
+        assert_eq!(read(&resolved, &root).as_deref(), Some("fn main() {}"));
+        std::fs::remove_file(&resolved).unwrap();
+        std::os::unix::fs::symlink(".env", &resolved).unwrap();
+        assert_eq!(read(&resolved, &root), None, "a relative link inside the root");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_root_swapped_for_a_link_is_still_read_from_the_directory_opened() {
+        let parent = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("lib.rs"), "SECRET").unwrap();
+        let path = parent.path().canonicalize().unwrap().join("app");
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("lib.rs"), "fn app() {}").unwrap();
+        let root = Root::open(path.clone(), false);
+        std::fs::rename(&path, parent.path().join("moved")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), &path).unwrap();
+        assert_eq!(read(&path.join("lib.rs"), &root).as_deref(), Some("fn app() {}"));
     }
 
     #[test]

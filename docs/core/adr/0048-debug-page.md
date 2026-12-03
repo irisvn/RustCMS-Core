@@ -49,9 +49,12 @@ so a forgotten value in production must stay harmless.
    body; source read only from regular `.rs` files under fixed canonical
    roots (the current directory when it is a Cargo project, never `/` or
    `$HOME`; rustcms's workspace; Cargo's registry and git checkouts), the
-   resolved file a `.rs`, opened under its root with `cap-std` (no link or
-   `..` leaves it, even if a directory was swapped meanwhile), the last
-   component without following a link or blocking (`O_NOFOLLOW | O_NONBLOCK`), a regular file, at most 1 MB; messages and causes bounded.
+   resolved file a `.rs`, opened under its root's directory handle (opened
+   once, so a root swapped for a link later changes nothing) with `cap-std`
+   (no link or `..` leaves it, even if a directory was swapped meanwhile),
+   without blocking (`O_NONBLOCK`), the name not followed being the very
+   regular file opened (same device and inode), at most 1 MB; messages and
+   causes bounded.
    `InternalError::redact` cleans the message and the causes (settings hooks
    use it).
 
