@@ -29,6 +29,18 @@ Code spanning lines: `x
 
 >     [quoted indented code](absent.md)
 
+> A quote.
+>
+>     [quote blank, then code](absent.md)
+
+-     [code on the marker line](absent.md)
+
+- ```md
+  [list fence ended by the list](absent.md)
+Back at the margin: [B again](../b.md).
+
+<img alt="x src=missing.md" src="/img/shot.webp">
+
 1. A step:
 
    <<< @/../code.rs#shown{rust} [src/[main].rs]

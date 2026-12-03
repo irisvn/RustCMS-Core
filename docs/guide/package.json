@@ -2,7 +2,10 @@
   "name": "rustcms-guide",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.12", "npm": ">=10" },
+  "engines": {
+    "node": ">=22.12",
+    "npm": ">=10"
+  },
   "scripts": {
     "check-deps": "node scripts/check-deps-age.mjs",
     "check-snippets": "node scripts/check-snippets.mjs",
@@ -13,6 +16,7 @@
     "preview": "vitepress preview"
   },
   "devDependencies": {
+    "markdown-it": "14.3.3",
     "vitepress": "1.6.4"
   }
 }

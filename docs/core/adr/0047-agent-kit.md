@@ -21,10 +21,13 @@ and an application may use a release tag, a branch or a local checkout.
    (snippet imports resolved with the same region logic as `check-snippets`,
    links and images made absolute URLs of that version, `{#id}` removed, the
    home page turned into contents), `llms.txt` (the sidebar's pages in order,
-   one-line summaries) and `llms-full.txt`. Code fences, indented code,
+   one-line summaries) and `llms-full.txt`. Blocks come from markdown-it
+   (the major VitePress bundles) with VitePress's snippet rule ported, so
+   code, lists, quotes and imports are what VitePress sees; inside prose,
    code spans, link titles, angle and parenthesized destinations, reference
-   definitions and HTML `href`/`src` are parsed, not matched by a regex; the
-   sidebar is loaded as data. Anchors are kept as written: `check-site`
+   definitions and HTML attributes are scanned in order; the sidebar is
+   loaded as data. Hand-written block scanners were tried and kept missing
+   CommonMark cases (containers ending fences, list content columns). Anchors are kept as written: `check-site`
    validates them on the HTML.
 2. **The kit**, in `crates/rustcms-cli/templates/agents`: `AGENTS.md` (commands,
    generators, layout, the rules that keep an application safe), `CLAUDE.md`
@@ -43,7 +46,8 @@ and an application may use a release tag, a branch or a local checkout.
 4. **Never overwrite the developer's edits**: `.rustcms/agents.json` records
    the checksum of each file as installed (for `AGENTS.md`, of the block
    between `<!-- rustcms:agents:begin vX.Y.Z -->` and
-   `<!-- rustcms:agents:end -->` only, whole lines outside code fences, so
+   `<!-- rustcms:agents:end -->` only, whole lines outside code blocks as
+   pulldown-cmark parses them, so
    notes outside it stay; line endings normalized). Files are written
    atomically and never through a symbolic link. A refresh
    replaces only what is unchanged since it was installed; edited files are

@@ -203,60 +203,24 @@ fn render_kit(name: &str, docs: &Docs) -> anyhow::Result<BTreeMap<String, String
     Ok(files)
 }
 
-/// The lines of a Markdown text outside code (fences, also after a list marker
-/// or a quote, and indented code), with their byte offset.
+/// The lines of a Markdown text outside code blocks, with their byte offset.
+/// A CommonMark parser tells code apart (fences and indented code, in lists
+/// and quotes too, ended with their container), as Claude Code and editors do.
 fn prose_lines(text: &str) -> Vec<(usize, &str)> {
+    use pulldown_cmark::{Event, Parser, Tag};
+    let code: Vec<std::ops::Range<usize>> = Parser::new(text)
+        .into_offset_iter()
+        .filter_map(|(event, range)| matches!(event, Event::Start(Tag::CodeBlock(_))).then_some(range))
+        .collect();
     let mut out = Vec::new();
-    let mut fence: Option<(char, usize)> = None;
-    let mut paragraph = false;
     let mut offset = 0;
     for line in text.split_inclusive('\n') {
         let start = offset;
         offset += line.len();
-        let content = line.trim_end_matches(['\n', '\r']);
-        // Quote markers, then list markers, before a fence.
-        let mut rest = content.trim_start();
-        loop {
-            if let Some(r) = rest.strip_prefix('>') {
-                rest = r.trim_start();
-            } else if let Some(r) = ["- ", "* ", "+ "].iter().find_map(|m| rest.strip_prefix(m)) {
-                rest = r.trim_start();
-            } else if let Some((digits, r)) = rest.split_once(['.', ')'])
-                && !digits.is_empty()
-                && digits.len() <= 9
-                && digits.bytes().all(|b| b.is_ascii_digit())
-                && r.starts_with([' ', '\t'])
-            {
-                rest = r.trim_start();
-            } else {
-                break;
-            }
+        let content = start + (line.len() - line.trim_start().len());
+        if !line.trim().is_empty() && !code.iter().any(|r| r.contains(&content)) {
+            out.push((start, line));
         }
-        let run = |c: char| rest.chars().take_while(|&x| x == c).count();
-        if let Some((c, n)) = fence {
-            if run(c) >= n && rest.trim_end().chars().all(|x| x == c) {
-                fence = None;
-            }
-            continue;
-        }
-        if content.trim().is_empty() {
-            paragraph = false;
-            continue;
-        }
-        if let Some(c) = ['`', '~'].into_iter().find(|&c| run(c) >= 3)
-            && !(c == '`' && rest[run(c)..].contains('`'))
-        {
-            fence = Some((c, run(c)));
-            paragraph = false;
-            continue;
-        }
-        let indent: usize =
-            content.chars().take_while(|c| matches!(c, ' ' | '\t')).map(|c| if c == '\t' { 4 } else { 1 }).sum();
-        if indent >= 4 && !paragraph {
-            continue; // indented code
-        }
-        paragraph = true;
-        out.push((start, line));
     }
     out
 }
@@ -938,6 +902,21 @@ mod tests {
         assert!(report.refused.is_empty(), "{report:?}");
         let after = read(root, AGENTS);
         assert!(after.contains("begin v0.17.0") && after.ends_with(example), "{after}");
+    }
+
+    /// Code as CommonMark sees it: indented code after a heading, backticks in
+    /// indented code, a fence ended with its quote, list continuations.
+    #[test]
+    fn code_is_told_apart_by_a_markdown_parser() {
+        let lines = |t: &str| prose_lines(t).into_iter().map(|(_, l)| l.trim().to_owned()).collect::<Vec<_>>();
+        assert!(!lines("# Example\n    @AGENTS.md\n").contains(&IMPORT.to_owned()));
+        assert!(lines("10. Notes\n\n    @AGENTS.md\n").contains(&IMPORT.to_owned()), "list continuation");
+        assert!(lines("    ```\n    code\n\n@AGENTS.md\n").contains(&IMPORT.to_owned()), "backticks in indented code");
+        assert!(lines("> ```\n> code\n\n@AGENTS.md\n").contains(&IMPORT.to_owned()), "fence ended by its quote");
+        assert!(!lines("- ```\n  @AGENTS.md\n  ```\n").contains(&IMPORT.to_owned()), "fence in a list");
+        let kit = render_kit("blog", &Docs::Release(v("0.16.0"))).unwrap();
+        let notes = format!("# Notes\n\n    ```\n    an example\n\n> ```\n> quoted\n\n{}", kit[AGENTS]);
+        assert!(block(&notes).unwrap().is_some(), "the block is found after both");
     }
 
     #[test]
