@@ -11,11 +11,14 @@ description: Customize the RustCMS admin panel in this application with custom p
 2. Templates are escaped, then sanitized on the server: never mark output as
    safe, never loosen the Content Security Policy.
 3. JSON for a page: `AdminRoutes` with an explicit `AdminAccess` per route.
-   Streams and sockets only through `AdminRoutes::events` and
-   `AdminRoutes::socket`.
+   Streams only through `AdminRoutes::events`, whose handler takes
+   `LiveSession` first: read-only, the access rechecked while it runs.
+   Sockets only through `AdminRoutes::socket` with `LiveSocket`: each command
+   calls `socket.authorize()` when it runs (a fresh principal) before doing
+   anything. Never add raw SSE or WebSocket routes.
 4. React pages use the SDK in `resources/admin/sdk` (`rustcms make:sdk`
-   updates it; edited files are kept). Commit the built
-   `resources/admin/{js,css}`.
+   updates it; edited files are kept). The panel renders the component: never
+   call `createRoot`. Commit the built `resources/admin/{js,css}`.
 
 Read:
 - Customizing the panel: {{ docs }}admin/customizing.html

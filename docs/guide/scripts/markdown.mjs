@@ -1,18 +1,21 @@
 // After `vitepress build`: the guide as Markdown for AI agents and other
 // tools, next to the HTML of the same build (same DOCS_OUT and DOCS_BASE):
 //
-//   md/<page>.md    each page; snippet imports replaced by their code, links
-//                   and images made absolute URLs of this version's site
-//   llms.txt        the pages in sidebar order, with a one-line summary
-//   llms-full.txt   every page in sidebar order, one file
+//   md/<page>.md    each page of the sidebar; snippet imports replaced by their
+//                   code, links and images made absolute URLs of this version
+//   llms.txt        the sidebar's pages in order, with a one-line summary
+//   llms-full.txt   the sidebar's pages in order, one file
 //
 // Anchors are kept as written: check-site.mjs checks them on the HTML pages.
 //
 //   node scripts/markdown.mjs [pages directory, default src] [output, default DOCS_OUT or .vitepress/dist]
 // DOCS_ORIGIN: the site's origin, https://irisvn.github.io by default.
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+// DOCS_SIDEBAR: the sidebar module, .vitepress/sidebar.ts by default.
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, extname, join, posix, resolve } from 'node:path'
-import { dedent, findRegion, parseImport } from './snippets.mjs'
+import { pathToFileURL } from 'node:url'
+import { dedent, findRegion, lines, parseImport } from './snippets.mjs'
 
 const here = new URL('..', import.meta.url).pathname
 const root = resolve(process.argv[2] ?? join(here, 'src'))
@@ -26,32 +29,160 @@ const version = process.env.DOCS_VERSION
 const LANG = { rs: 'rust', ts: 'ts', tsx: 'tsx', js: 'js', mjs: 'js', toml: 'toml', html: 'html', css: 'css',
   json: 'json', sh: 'sh', yml: 'yaml', yaml: 'yaml', md: 'md', sql: 'sql' }
 
-// The sidebar, in reading order: [{ text, items: [{ text, page }] }].
-export function readSidebar(source) {
-  const groups = []
-  for (const m of source.matchAll(/text:\s*"([^"]+)",\s*(?:items:|link:\s*'([^']+)')/g)) {
-    if (m[2] === undefined) groups.push({ text: m[1], items: [] })
-    else groups.at(-1)?.items.push({ text: m[1], page: m[2].replace(/^\//, '') })
+// The sidebar module, loaded as data: its type annotations removed, then imported.
+async function loadSidebar(file) {
+  const source = readFileSync(file, 'utf8')
+    .replace(/^import\s+type\b.*$/gm, '')
+    .replace(/(export\s+const\s+sidebar)\s*:[^=]+=/, '$1 =')
+  const dir = mkdtempSync(join(tmpdir(), 'rustcms-sidebar-'))
+  try {
+    writeFileSync(join(dir, 'sidebar.mjs'), source)
+    return (await import(pathToFileURL(join(dir, 'sidebar.mjs')).href)).sidebar
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
-  return groups
+}
+
+// The sidebar in reading order: [{ text, items: [{ text, page }] }]. Nested
+// groups join their top-level group; anything but a page or a group fails.
+export function readSidebar(sidebar) {
+  if (!Array.isArray(sidebar)) throw new Error('the sidebar is not a list')
+  const pagesOf = (items, where) => items.flatMap((item) => {
+    if (item.items) return pagesOf(item.items, `${where} > ${item.text}`)
+    if (typeof item.link === 'string' && item.link.startsWith('/') && !item.link.startsWith('//'))
+      return [{ text: item.text, page: item.link.replace(/^\//, '').replace(/\.(md|html)$/, '') }]
+    throw new Error(`sidebar: ${where} > ${item.text ?? '?'}: neither a page of the guide nor a group`)
+  })
+  return sidebar.map((entry) => (entry.items
+    ? { text: entry.text, items: pagesOf(entry.items, entry.text) }
+    : { text: entry.text, items: pagesOf([entry], 'sidebar') }))
 }
 
 const pageUrl = (page) => `${site}${page}.html`
 const mdUrl = (page) => `${site}md/${page}.md`
 
-// A link or image target of `page` → an absolute URL (unchanged when it leaves the guide).
-function absolute(page, target) {
+// A link or image target of `page` → an absolute URL of this version's site.
+// Targets outside the guide (a scheme, `//host`) are kept.
+export function absolute(page, target) {
   if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(target)) return target
-  const [path, fragment] = target.split('#')
-  const hash = fragment !== undefined ? `#${fragment}` : ''
-  if (path === '') return pageUrl(page) + hash
-  const resolved = path.startsWith('/') ? path.slice(1) : posix.join(posix.dirname(page), path)
+  const [, path, query = '', fragment = ''] = /^([^?#]*)(\?[^#]*)?(#.*)?$/.exec(target)
+  if (path === '') return pageUrl(page) + query + fragment
+  const resolved = posix.normalize(path.startsWith('/') ? path.slice(1) : posix.join(posix.dirname(page), path))
+  if (resolved.startsWith('..')) throw new Error(`${page}.md: ${target} leaves the guide`)
   const doc = resolved.replace(/\.(md|html)$/, '')
-  if (/\.(md|html)$/.test(path)) {
-    if (!existsSync(join(root, `${doc}.md`))) throw new Error(`${page}.md: link ${target} reaches no page`)
-    return pageUrl(doc) + hash
+  const source = existsSync(join(root, `${decodeURIComponent(doc)}.md`))
+  if (extname(resolved) === '.md' && !source) throw new Error(`${page}.md: link ${target} reaches no page`)
+  // A page of the guide (`x.md`, `x.html`, `x`); anything else is a file of the site.
+  const isPage = source && (extname(resolved) === '.md' || extname(resolved) === '.html' || extname(resolved) === '')
+  return (isPage ? pageUrl(doc) : site + resolved) + query + fragment
+}
+
+// Code spans: the length of the backtick run at `i`, and where its closing run ends (or -1).
+function codeSpan(text, i) {
+  const run = /^`+/.exec(text.slice(i))[0].length
+  let j = i + run
+  for (;;) {
+    const k = text.indexOf('`', j)
+    if (k < 0) return { run, end: -1 }
+    const close = /^`+/.exec(text.slice(k))[0].length
+    if (close === run) return { run, end: k + close }
+    j = k + close
   }
-  return site + resolved + hash
+}
+
+// `[label](destination "title")` starting at `i` (the `[`), or null.
+function parseLink(text, i) {
+  let j = i + 1
+  let depth = 1
+  while (j < text.length) {
+    const c = text[j]
+    if (c === '\\') { j += 2; continue }
+    if (c === '`') {
+      const span = codeSpan(text, j)
+      j = span.end < 0 ? j + span.run : span.end
+      continue
+    }
+    if (c === '[') depth++
+    if (c === ']' && --depth === 0) break
+    j++
+  }
+  if (depth !== 0 || text[j + 1] !== '(') return null
+  const label = text.slice(i + 1, j)
+  let k = j + 2
+  const ws = () => { const s = k; while (/[ \t\n]/.test(text[k] ?? '')) k++; return text.slice(s, k) }
+  const before = ws()
+  let dest
+  let angle = false
+  if (text[k] === '<') {
+    const close = text.indexOf('>', k)
+    if (close < 0 || text.slice(k, close).includes('\n')) return null
+    dest = text.slice(k + 1, close)
+    angle = true
+    k = close + 1
+  } else {
+    const start = k
+    let parens = 0
+    while (k < text.length && !/[ \t\n]/.test(text[k])) {
+      if (text[k] === '\\') { k += 2; continue }
+      if (text[k] === '(') parens++
+      if (text[k] === ')') { if (parens === 0) break; parens-- }
+      k++
+    }
+    dest = text.slice(start, k)
+  }
+  const afterStart = k
+  ws()
+  const opener = text[k]
+  const closer = { '"': '"', "'": "'", '(': ')' }[opener]
+  if (closer && k > afterStart) {
+    const end = text.indexOf(closer, k + 1)
+    if (end < 0) return null
+    k = end + 1
+    ws()
+  }
+  if (text[k] !== ')') return null
+  return { label, before, dest, angle, after: text.slice(afterStart, k), end: k + 1 }
+}
+
+// Link and image destinations, reference definitions and HTML `href`/`src`
+// of a run of prose rewritten by `fix`; code spans kept as they are.
+export function rewriteProse(text, fix) {
+  text = text.replace(/^([ \t]{0,3}\[[^\]\n]+\]:[ \t]*)(<[^>\n]*>|\S+)/gm, (_, head, dest) =>
+    head + (dest.startsWith('<') ? `<${fix(dest.slice(1, -1))}>` : fix(dest)))
+  let result = ''
+  let i = 0
+  while (i < text.length) {
+    const c = text[i]
+    if (c === '\\') { result += text.slice(i, i + 2); i += 2; continue }
+    if (c === '`') {
+      const span = codeSpan(text, i)
+      const end = span.end < 0 ? i + span.run : span.end
+      result += text.slice(i, end)
+      i = end
+      continue
+    }
+    if (c === '<') {
+      const tag = /^<(?:a|img|source)\b[^>]*>/i.exec(text.slice(i))
+      if (tag) {
+        result += tag[0].replace(/\b(href|src)=(?:"([^"]*)"|'([^']*)')/g, (_, attr, d1, d2) => `${attr}="${fix(d1 ?? d2)}"`)
+        i += tag[0].length
+        continue
+      }
+    }
+    const bang = c === '!' && text[i + 1] === '['
+    if (c === '[' || bang) {
+      const link = parseLink(text, bang ? i + 1 : i)
+      if (link) {
+        const dest = link.dest === '' ? '' : fix(link.dest)
+        result += `${bang ? '!' : ''}[${rewriteProse(link.label, fix)}](${link.before}${link.angle ? `<${dest}>` : dest}${link.after})`
+        i = link.end
+        continue
+      }
+    }
+    result += c
+    i++
+  }
+  return result
 }
 
 // One page as Markdown.
@@ -60,58 +191,77 @@ export function convert(page, text) {
   let body = text.replace(/\r\n/g, '\n')
   const front = /^---\n[\s\S]*?\n---\n/.exec(body)
   if (front) body = body.slice(front[0].length)
-  const lines = []
-  let fence = null
+  const output = []
+  let prose = []
+  const flush = () => {
+    if (prose.length) output.push(rewriteProse(prose.join('\n'), (t) => absolute(page, t)))
+    prose = []
+  }
+  const walk = lines()
   for (const line of body.split('\n')) {
-    const open = /^\s*(```+|~~~+)/.exec(line)
-    if (fence) {
-      lines.push(line)
-      if (open && line.trim().startsWith(fence)) fence = null
-      continue
-    }
-    if (open) {
-      fence = open[1]
-      lines.push(line)
+    const { code } = walk(line)
+    if (code) {
+      flush()
+      output.push(line)
       continue
     }
     const imp = parseImport(line, file, root)
     if (imp) {
+      flush()
       if (!imp.region || !existsSync(imp.file) || !statSync(imp.file).isFile())
         throw new Error(`${page}.md: cannot import ${imp.raw}`)
       const code = findRegion(readFileSync(imp.file, 'utf8').replace(/\r\n/g, '\n').split('\n'), imp.region)
       if (!code) throw new Error(`${page}.md: no region ${imp.region} in ${imp.raw}`)
-      const lang = LANG[extname(imp.file).slice(1)] ?? ''
-      lines.push('```' + lang + (imp.label ? ` [${imp.label}]` : ''), ...dedent(code), '```')
+      const lang = imp.lang ?? LANG[extname(imp.file).slice(1)] ?? ''
+      // Inside a list item the block keeps the item's indentation.
+      const fence = code.some((l) => l.includes('```')) ? '````' : '```'
+      output.push(imp.indent + fence + lang + (imp.label ? ` [${imp.label}]` : ''),
+        ...dedent(code).map((l) => (l ? imp.indent + l : l)), imp.indent + fence)
       continue
     }
-    let l = line.replace(/^(#{1,6} .*?)\s*\{#[^}]+\}\s*$/, '$1')
-    // Links and images outside inline code: [text](target) / ![alt](target "title").
-    l = l.split(/(`+[^`]*`+)/).map((part, i) => (i % 2 ? part
-      : part.replace(/(!?\[[^\]]*\]\()([^)\s]+)((?:\s+"[^"]*")?\))/g, (_, a, t, b) => a + absolute(page, t) + b)))
-      .join('')
-    lines.push(l)
+    prose.push(line.replace(/^(#{1,6} .*?)\s*\{#[^}]+\}\s*$/, '$1'))
   }
-  return lines.join('\n').replace(/^\n+/, '').replace(/\n*$/, '\n')
+  flush()
+  return output.join('\n').replace(/^\n+/, '').replace(/\n*$/, '\n')
 }
 
-// The first sentence of a page's first paragraph, without Markdown.
+// The first sentence of a page's first paragraph of prose, without Markdown
+// (the text of code spans kept as written).
 export function summary(markdown) {
-  const para = markdown.split(/\n\s*\n/).find((p) => {
-    const t = p.trim()
-    return t && !/^(#|```|~~~|:::|<|\||[-*] |\d+\. |!\[)/.test(t)
-  })
+  const walk = lines()
+  const paragraphs = []
+  let current = []
+  for (const line of markdown.split('\n')) {
+    const { code } = walk(line)
+    if (code || !line.trim()) {
+      if (current.length) paragraphs.push(current.join(' '))
+      current = []
+      continue
+    }
+    current.push(line.trim())
+  }
+  if (current.length) paragraphs.push(current.join(' '))
+  const para = paragraphs.find((p) => !/^(#|:::|<|\||[-*+] |\d+[.)] |!\[|>)/.test(p))
   if (!para) return ''
-  const plain = para.replace(/\s+/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[`*_]/g, '').trim()
+  const spans = []
+  const plain = para
+    .replace(/(`+)([\s\S]*?)\1/g, (_, __, code) => `\u0000${spans.push(code.trim()) - 1}\u0000`)
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, '$2')
+    .replace(/(^|[\s(])[*_](?=\S)([^*_]*?\S)[*_](?=$|[\s).,;:!?])/g, '$1$2')
+    .replace(/\u0000(\d+)\u0000/g, (_, n) => spans[Number(n)])
+    .replace(/\s+/g, ' ')
+    .trim()
   const sentence = /^(.+?[.!?])(\s|$)/.exec(plain)?.[1] ?? plain
   return sentence.length > 200 ? sentence.slice(0, 197) + '...' : sentence
 }
 
-function main() {
-  const groups = readSidebar(readFileSync(sidebarFile, 'utf8'))
-  if (!groups.length) throw new Error('the sidebar has no pages')
-  const listed = new Set(groups.flatMap((g) => g.items.map((i) => i.page)))
+async function main() {
+  const groups = readSidebar(await loadSidebar(sidebarFile))
+  if (!groups.some((g) => g.items.length)) throw new Error('the sidebar has no pages')
   const pages = new Map()
-  for (const page of listed) {
+  for (const { page } of groups.flatMap((g) => g.items)) {
+    if (pages.has(page)) continue
     if (!existsSync(join(root, `${page}.md`))) throw new Error(`sidebar: no page ${page}.md`)
     pages.set(page, convert(page, readFileSync(join(root, `${page}.md`), 'utf8')))
   }
@@ -125,7 +275,7 @@ function main() {
     writeFileSync(path, markdown)
   }
   const index = [`# RustCMS ${version}`, '',
-    '> Rust framework for admin panels and headless CMS backends. The guide of this version, one Markdown file per page; every page in one file: '
+    '> Rust framework for admin panels and headless CMS backends. The guide of this version, one Markdown file per page; all of them in one file: '
       + `${site}llms-full.txt`, '']
   for (const g of groups) {
     index.push(`## ${g.text}`, '')
@@ -145,11 +295,9 @@ function main() {
   console.log(`markdown: ${pages.size} page(s), llms.txt, llms-full.txt`)
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
-  try {
-    main()
-  } catch (e) {
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((e) => {
     console.error(`markdown: ${e.message}`)
     process.exit(1)
-  }
+  })
 }

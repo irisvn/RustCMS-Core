@@ -5,7 +5,7 @@
 //   node scripts/check-snippets.mjs [pages directory, default src]
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
-import { findRegion, parseImport } from './snippets.mjs'
+import { findRegion, lines, parseImport } from './snippets.mjs'
 
 const root = resolve(process.argv[2] ?? new URL('../src', import.meta.url).pathname)
 
@@ -20,10 +20,9 @@ function* pages(dir) {
 const errors = []
 let count = 0
 for (const page of pages(root)) {
-  let fence = false
+  const walk = lines()
   readFileSync(page, 'utf8').split('\n').forEach((line, i) => {
-    if (/^\s*(```|~~~)/.test(line)) fence = !fence
-    const imp = !fence && parseImport(line, page, root)
+    const imp = !walk(line).code && parseImport(line, page, root)
     if (!imp) return
     count++
     const where = `${relative(root, page)}:${i + 1}`

@@ -29,8 +29,10 @@ cargo test               # tests on SQLite; RUSTCMS_TEST_PG / RUSTCMS_TEST_MYSQL
 rustcms docs:cli         # every command with its options
 ```
 
-Generate code instead of writing it from scratch: the generators register what
-they create (providers, `mod.rs`, routes) and follow the layout below.
+Generate code instead of writing it from scratch: the generators follow the
+layout below and register what they create (providers, `mod.rs`, routes),
+except a policy: attach it to its resource yourself (`fn policy()`, as
+`make:policy` prints).
 
 | Generator | Creates |
 |---|---|
@@ -56,8 +58,11 @@ These are enforced by RustCMS where it can; never work around them.
 1. **Deny by default.** Every API route declares its access in `ApiRoutes`
    (`Access::…`), checked before any extractor reads the request; never
    authorize inside a handler after reading the body. JSON routes for admin
-   pages use `AdminRoutes` with `AdminAccess`.
-   https://irisvn.github.io/RustCMS/dev/basics/routing.html#access
+   pages use `AdminRoutes` with `AdminAccess`. Streams exist only as
+   `AdminRoutes::events` taking `LiveSession` (read-only, rechecked); sockets
+   only as `AdminRoutes::socket` taking `LiveSocket`, and every command calls
+   `socket.authorize()` when it runs. Never add raw SSE or WebSocket routes.
+   https://irisvn.github.io/RustCMS/dev/basics/routing.html#access, https://irisvn.github.io/RustCMS/dev/admin/realtime.html
 2. **Only declared columns leave the server.** Admin fields, field rules and a
    resource's `scope()` are enforced on the server for every path, including
    relationships and actions: restrict there, not in the browser.
@@ -71,19 +76,26 @@ These are enforced by RustCMS where it can; never work around them.
    use `Field::encrypted`.
    https://irisvn.github.io/RustCMS/dev/digging-deeper/encryption.html#what-never-leaks
 5. **Custom admin HTML is escaped, then sanitized on the server.** Never mark
-   template output as safe and never loosen the Content Security Policy.
-   https://irisvn.github.io/RustCMS/dev/admin/customizing.html
+   template output as safe and never loosen the Content Security Policy. A
+   React page is rendered by the panel: never call `createRoot`.
+   https://irisvn.github.io/RustCMS/dev/admin/customizing.html, https://irisvn.github.io/RustCMS/dev/admin/react-pages.html
 6. **Periodic work uses `AppBuilder::schedule`** (run once across instances by
    `serve`); never start your own `tokio::spawn` loop in a provider.
    https://irisvn.github.io/RustCMS/dev/digging-deeper/scheduling.html
 7. **Migrations use the `rustcms::migration` helpers** (`create_table`, …) so
-   they run again cleanly on MySQL, where DDL is not transactional; serialize
-   a transaction with `rustcms::db::xact_lock`, never a database-specific
-   lock. https://irisvn.github.io/RustCMS/dev/basics/database.html#migrations
-8. **Every database test uses `rustcms_testing::db_test!`**, so it runs on
-   SQLite, PostgreSQL and MySQL. https://irisvn.github.io/RustCMS/dev/basics/testing.html
-9. **New dependencies** (crates and npm packages) should be at least two weeks
-   old; a security fix is the usual exception.
+   they run again cleanly on MySQL, where DDL is not transactional.
+   https://irisvn.github.io/RustCMS/dev/basics/database.html#migrations
+8. **Serialize with row locks inside `begin_write`** (`lock_exclusive()` on
+   the row the rule is about), never with a database-specific lock and never
+   with `rustcms::db::xact_lock`, which only knows the framework's own names
+   on MySQL. A write that locks rows of several resources locks parents
+   before children, and keys in key order.
+   https://irisvn.github.io/RustCMS/dev/basics/database.html#named-locks, https://irisvn.github.io/RustCMS/dev/admin/resources.html#parent-locks
+9. **Every database test uses `rustcms_testing::db_test!`**, so it runs on
+   SQLite, PostgreSQL and MySQL; tables built from entities go through
+   `rustcms_testing::create_table`. https://irisvn.github.io/RustCMS/dev/basics/testing.html
+10. **New dependencies** (crates and npm packages) must be at least two weeks
+    old; an exception (a security fix, say) needs the project owner's approval.
 
 ### Before you finish
 
