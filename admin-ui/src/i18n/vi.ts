@@ -128,6 +128,7 @@ export const vi: Record<keyof typeof en, string> = {
   "state.notFoundText": "Mục này không tồn tại hoặc bạn không được xem.",
   "state.error": "Đã có lỗi xảy ra",
   "state.errorText": "Đã có lỗi xảy ra.",
+  "state.debugCauses": "Nguyên nhân:",
   "state.pageNotFound": "Không tìm thấy trang",
   "state.outdated": "Giao diện admin cũ hơn server; hãy cập nhật để dùng đủ tính năng.",
   "state.outdatedReadOnly": "Tạm thời không sửa được cho tới khi cập nhật.",

@@ -8,9 +8,11 @@ instances, Redis, S3 or mail. Each item links to the page that explains it.
 - [ ] `APP_ENV=production` (also the default): `db:seed`, `migrate:refresh`
       and `migrate:fresh` then need `--force`. `migrate:rollback` has no such
       guard: it runs in production as it does elsewhere.
-- [ ] `APP_DEBUG=false`. It is read into `app.debug`, but the framework does
-      not act on it: internal errors always answer a fixed "Server error."
-      whatever its value. Your own code may read it.
+- [ ] `APP_DEBUG=false`. With `APP_ENV=local` it shows internal errors'
+      details to clients on the same machine (the
+      [debug page](../basics/errors.md#the-debug-page)); in production the
+      framework ignores it and `serve` logs a warning, but your own code may
+      read it.
 - [ ] `APP_KEY` generated once (`key:generate --show`), stored as a secret,
       never committed. Rotating it signs every admin out and ends every JWT
       sign-in (API tokens stay valid). Keep the old key in `APP_PREVIOUS_KEYS`

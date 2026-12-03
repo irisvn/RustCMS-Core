@@ -27,6 +27,17 @@ export interface ErrorBody {
   /** Set by the client: its own message, translated whenever it is shown. */
   messageKey?: Key;
   messageParams?: Params;
+  /** Only from a local debug server (`APP_DEBUG`, `APP_ENV=local`, loopback): what failed and where. */
+  debug?: DebugDetails;
+}
+
+/** The details of a 500 sent by the local debug page's middleware (ADR 0048). */
+export interface DebugDetails {
+  type: string;
+  message: string;
+  location: string | null;
+  causes: string[];
+  panic: boolean;
 }
 
 export class ApiError extends Error {
@@ -353,6 +364,17 @@ const FALLBACK: Record<number, string> = {
 
 /** The top-level message in the panel's language: by code (and reason), else the server's text. */
 function localized(body: ErrorBody): string {
+  const text = translated(body);
+  return body.debug ? `${text} ${debugSummary(body.debug)}` : text;
+}
+
+/** `[Type at file:line] message`: the debug details shown after the message. */
+export function debugSummary(debug: DebugDetails): string {
+  const where = debug.location ? ` @ ${debug.location}` : "";
+  return `[${debug.type}${where}] ${debug.message}`;
+}
+
+function translated(body: ErrorBody): string {
   if (body.messageKey) return t(body.messageKey, body.messageParams);
   if (body.code === "too_many_requests" && body.retryAfter) return t("error.too_many_requests_retry", { seconds: body.retryAfter });
   const specific = body.reason ? `error.${body.code}.${body.reason}` : null;

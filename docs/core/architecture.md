@@ -77,7 +77,7 @@ encrypted storage; ADR 0015), `database` (`Seeder`, `Factory`), `realtime`
 the panel's custom pages), `jobs` (best-effort Redis leases for periodic work;
 runs can overlap) and `redis` (feature `redis`). Directories:
 
-- `http/`: the HTTP stack; `api` (`Pagination`, `Validated`, `ApiPage`) for application JSON APIs; in API mode (`config::AppMode`, ADR 0036) an outer layer refuses the panel's paths (`AppBuilder::panel_path`).
+- `http/`: the HTTP stack; `debug` (the local debug page, ADR 0048: `Report` in a 500's extensions, rendered by a middleware only on a debug router for a loopback client; `source` picks the frame and reads source under fixed roots; `page` renders and highlights); `api` (`Pagination`, `Validated`, `ApiPage`) for application JSON APIs; in API mode (`config::AppMode`, ADR 0036) an outer layer refuses the panel's paths (`AppBuilder::panel_path`).
 - `queue/`: jobs, workers, commands, `manage` (statuses and single-job actions), `history` (`job_runs` written with terminal transitions); ADR 0016.
 - `schedule/`: schedules, slot claims, the scheduler run by `serve`, `runs` (history, Run now, the internal at-most-once job), `schedule:*`; ADR 0031.
 - `crypto/`: the keyring, `Encrypted<T>`, registered columns and `key:reencrypt`; ADR 0030.

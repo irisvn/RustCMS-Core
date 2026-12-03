@@ -125,6 +125,16 @@ describe("ApiClient", () => {
     expect(down.message).toContain("may have been applied");
   });
 
+  it("adds a local debug server's details after the message", () => {
+    const debug = { type: "blog::StoreDown", message: "the store is down", location: "src/http/posts.rs:42", causes: ["refused"], panic: false };
+    const error = new ApiError(500, { message: "Server error.", code: "internal_error", debug });
+    expect(error.message).toMatch(/ \[blog::StoreDown @ src\/http\/posts\.rs:42\] the store is down$/);
+    const plain = new ApiError(500, { message: "Server error.", code: "internal_error" });
+    expect(plain.message).not.toContain("[");
+    const nowhere = new ApiError(500, { message: "Server error.", code: "internal_error", debug: { ...debug, location: null } });
+    expect(nowhere.message).toMatch(/\[blog::StoreDown\] the store is down$/);
+  });
+
   it("reports a cut-off success body of a write as possibly applied", async () => {
     const error = (await client().post("/truncated", {}).catch((e: unknown) => e)) as ApiError;
     expect(error).toBeInstanceOf(ApiError);

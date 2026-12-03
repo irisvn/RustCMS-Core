@@ -47,7 +47,7 @@ for in the working directory, then in its parents.
 |-----------------------------|------------------------|----------------------------------------------|
 | `app.name`                  | `rustcms`              | the default Redis prefix is `rustcms:<app.name>` |
 | `app.env`                   | `production`           | `local`, `testing`, `production`: see [The environment](#the-environment) |
-| `app.debug`                 | `false`                | read by your code only: see [The environment](#the-environment) |
+| `app.debug`                 | `false`                | the [debug page](../basics/errors.md#the-debug-page) with `APP_ENV=local`; your code: see [The environment](#the-environment) |
 | `app.url`                   | `http://localhost:8000`| public URL; its origin may change state in the panel by default |
 | `app.key`                   | — (**required**)       | `base64:` + 32 bytes; `rustcms key:generate` |
 | `app.previous_keys`         | `[]`                   | keys `APP_KEY` replaced, only to open [encrypted values](../digging-deeper/encryption.md) until `key:reencrypt` ran; env `APP_PREVIOUS_KEYS` (comma-separated) |
@@ -238,10 +238,11 @@ Your code reads it as `state.config().app.env`, an `Environment`
 that refuses to create demo users in production.
 
 `app.debug` (`APP_DEBUG`, `true` in a new `.env`) is loaded for your code as
-`config.app.debug`. **The framework does not change its behaviour on it**:
-error responses never contain internal details, whatever its value, and log
-verbosity comes from `log.filter`. Keep it `false` in production anyway, in
-case your own code uses it.
+`config.app.debug`. With `APP_ENV=local` it also turns on the
+[debug page](../basics/errors.md#the-debug-page): a 500 seen from the same
+machine shows what failed and where. In any other environment the framework
+does not act on it (with `production`, `serve` logs a warning); log verbosity
+comes from `log.filter`. Keep it `false` in production.
 
 ## Your own sections
 

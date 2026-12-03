@@ -129,6 +129,7 @@ export const en = {
   "state.notFoundText": "It does not exist or is not available to you.",
   "state.error": "Something went wrong",
   "state.errorText": "Something went wrong.",
+  "state.debugCauses": "Caused by:",
   "state.pageNotFound": "Page not found",
   "state.outdated": "The admin bundle is older than the server; update it to use every feature.",
   "state.outdatedReadOnly": "Editing is disabled until then.",

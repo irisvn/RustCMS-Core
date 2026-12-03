@@ -1,0 +1,203 @@
+//! Where an error happened, and the source around it.
+//!
+//! Files are read only when, once canonical, they are regular `.rs` files
+//! under one of [`roots`] (the current directory, rustcms's own workspace when
+//! built from a checkout, Cargo's registry and git checkouts), and at most
+//! [`MAX_SOURCE`] bytes of them.
+
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+use super::Details;
+
+/// Largest part of a source file read.
+const MAX_SOURCE: u64 = 1024 * 1024;
+
+/// Where the error is shown to have happened.
+pub(crate) struct Found {
+    /// "Application frame", "Caller location" or "Panic location".
+    pub(crate) title: &'static str,
+    /// The file as shown (relative to its root).
+    pub(crate) path: String,
+    pub(crate) line: u32,
+    /// The file's text, when it could be read.
+    pub(crate) source: Option<String>,
+}
+
+impl Found {
+    fn none() -> Self {
+        Self { title: "", path: String::new(), line: 0, source: None }
+    }
+
+    /// `path:line`, unless nothing was found.
+    pub(crate) fn location(&self) -> Option<String> {
+        (!self.path.is_empty()).then(|| format!("{}:{}", self.path, self.line))
+    }
+}
+
+struct Root {
+    path: PathBuf,
+    /// Cargo's registry: the first component under it is the index, not shown.
+    registry: bool,
+}
+
+/// The canonical directories source may be read from.
+static ROOTS: LazyLock<Vec<Root>> = LazyLock::new(roots);
+
+fn roots() -> Vec<Root> {
+    let cargo_home = std::env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cargo")));
+    let mut roots = Vec::new();
+    let mut add = |path: Option<PathBuf>, registry: bool| {
+        if let Some(path) = path.and_then(|p| p.canonicalize().ok())
+            && !roots.iter().any(|r: &Root| r.path == path)
+        {
+            roots.push(Root { path, registry });
+        }
+    };
+    add(std::env::current_dir().ok(), false);
+    // rustcms's own workspace, when it was built from a checkout (path or git dependency).
+    add(Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")), false);
+    add(cargo_home.as_ref().map(|home| home.join("registry/src")), true);
+    add(cargo_home.as_ref().map(|home| home.join("git/checkouts")), false);
+    roots
+}
+
+/// The canonical form of `file` (absolute, or relative to the current
+/// directory or rustcms's workspace) and the root it is under.
+fn resolve(file: &str) -> Option<(PathBuf, &'static Root)> {
+    let file = Path::new(file);
+    if file.extension().is_none_or(|e| e != "rs") {
+        return None;
+    }
+    let candidates: Vec<PathBuf> = if file.is_absolute() {
+        vec![file.to_path_buf()]
+    } else {
+        ROOTS.iter().filter(|r| !r.registry).map(|r| r.path.join(file)).collect()
+    };
+    candidates.into_iter().find_map(|candidate| {
+        let path = candidate.canonicalize().ok()?;
+        let root = ROOTS.iter().find(|r| path.starts_with(&r.path))?;
+        path.metadata().ok()?.is_file().then_some((path, root))
+    })
+}
+
+fn shown(path: &Path, root: &Root) -> String {
+    let relative = path.strip_prefix(&root.path).unwrap_or(path);
+    let relative =
+        if root.registry { relative.components().skip(1).collect::<PathBuf>() } else { relative.to_path_buf() };
+    relative.display().to_string()
+}
+
+fn read(path: &Path) -> Option<String> {
+    let mut text = String::new();
+    std::fs::File::open(path).ok()?.take(MAX_SOURCE).read_to_string(&mut text).ok()?;
+    Some(text)
+}
+
+/// Frames that are the error machinery itself, never the answer.
+fn machinery(path: &Path) -> bool {
+    let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let core = core.canonicalize().unwrap_or(core);
+    path.starts_with(core.join("http/debug"))
+        || path == core.join("error.rs")
+        || path.components().any(|c| c.as_os_str().to_str().is_some_and(|c| c.starts_with("backtrace-0.")))
+}
+
+/// The file of an application frame: under the current directory, not built
+/// code.
+fn application(path: &Path) -> bool {
+    ROOTS
+        .first()
+        .is_some_and(|cwd| !cwd.registry && path.starts_with(&cwd.path) && !path.starts_with(cwd.path.join("target")))
+}
+
+fn found(title: &'static str, path: &Path, root: &Root, line: u32) -> Found {
+    let source = read(path).filter(|s| line > 0 && line as usize <= s.lines().count());
+    Found { title, path: shown(path, root), line, source }
+}
+
+/// Picks what to show: a panic's own location; otherwise the first frame of
+/// the backtrace in the application's files, then the recorded location
+/// (when it is not in the standard library), then the first frame in any
+/// readable root that is not the error machinery.
+pub(crate) fn locate(details: &Details) -> Found {
+    let recorded = details.location.as_ref().and_then(|(file, line)| Some((resolve(file)?, *line)));
+    if details.panic
+        && let Some(((path, root), line)) = &recorded
+    {
+        return found("Panic location", path, root, *line);
+    }
+    let frames = frames(details);
+    if let Some((path, root, line)) = frames.iter().find(|(path, _, _)| application(path) && !machinery(path)) {
+        return found("Application frame", path, root, *line);
+    }
+    if let Some(((path, root), line)) = &recorded
+        && !machinery(path)
+    {
+        return found("Caller location", path, root, *line);
+    }
+    if let Some((path, root, line)) = frames.iter().find(|(path, _, _)| !machinery(path)) {
+        return found("Caller location", path, root, *line);
+    }
+    // Not readable: still say where, as recorded.
+    match &details.location {
+        Some((file, line)) if !file.contains("/rustlib/") && !file.starts_with("/rustc/") => Found {
+            title: if details.panic { "Panic location" } else { "Caller location" },
+            path: file.clone(),
+            line: *line,
+            source: None,
+        },
+        _ => Found::none(),
+    }
+}
+
+/// The resolved frames with a readable file, innermost first.
+fn frames(details: &Details) -> Vec<(PathBuf, &'static Root, u32)> {
+    let Some(trace) = &details.trace else {
+        return Vec::new();
+    };
+    let mut trace = trace.as_ref().clone();
+    trace.resolve();
+    trace
+        .frames()
+        .iter()
+        .flat_map(backtrace::BacktraceFrame::symbols)
+        .filter_map(|symbol| {
+            let file = symbol.filename()?.to_str()?;
+            let line = symbol.lineno().filter(|l| *l > 0)?;
+            let (path, root) = resolve(file)?;
+            Some((path, root, line))
+        })
+        .take(200)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_only_rust_files_under_a_root() {
+        assert!(resolve("/etc/passwd").is_none());
+        assert!(resolve("../../../../../../etc/passwd").is_none());
+        assert!(resolve("Cargo.toml").is_none());
+        let this = concat!(env!("CARGO_MANIFEST_DIR"), "/src/http/debug/source.rs");
+        let (path, _) = resolve(this).expect("rustcms's own source is readable");
+        assert!(machinery(&path));
+    }
+
+    #[test]
+    fn a_link_out_of_the_roots_is_refused() {
+        let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let outside = tempfile::Builder::new().suffix(".rs").tempfile_in(std::env::temp_dir()).unwrap();
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link.rs");
+            std::os::unix::fs::symlink(outside.path(), &link).unwrap();
+            assert!(resolve(link.to_str().unwrap()).is_none());
+        }
+    }
+}

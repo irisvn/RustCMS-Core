@@ -146,7 +146,8 @@ user yet. Do not authorize in middleware; declare the access on the route.
 
 Handlers return `AppResult<T>`. Errors become JSON in one format
 ([Errors](../basics/errors.md)); internal details are logged with the request
-id, never returned. The framework's 408 timeout response has an empty body.
+id, and returned only by the local
+[debug page](../basics/errors.md#the-debug-page). The framework's 408 timeout response has an empty body.
 
 ## Client IP and proxies
 

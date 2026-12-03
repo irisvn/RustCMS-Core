@@ -703,6 +703,8 @@ mod tests {
             "socket.authorize()",
             "two weeks",
             "owner's approval",
+            "AppError::internal",
+            "APP_DEBUG=false",
         ] {
             assert!(agents.contains(rule), "AGENTS.md lacks the rule on {rule}");
         }
