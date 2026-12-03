@@ -240,3 +240,14 @@ so a link swapped in while opening then put back is not used; a panic gets no
 location when a panic with the same message happened outside any request
 meanwhile (counted per message in 64 buckets), since a spawned task's panic
 resumed with `resume_unwind` runs no hook.
+
+## Codex verify round 5 (3d78bbd)
+
+The first run stalled on a Codex reconnect (no findings, killed); a narrower
+rerun found two, both fixed: a root is opened one component at a time from
+`/`, each through its parent's handle and checked to be the directory its
+name holds (a parent swapped for a link while opening, then restored, made
+the old dev/ino check pass); a panic gets no location once any panic with its
+message happened outside a request, even before this request (a `JoinError`
+kept from earlier can be resumed). Fifth round: the review loop stops here;
+CI on the draft PR is the next gate.

@@ -47,31 +47,40 @@ struct Root {
 
 impl Root {
     fn open(path: PathBuf, registry: bool) -> Self {
-        let dir = cap_std::fs::Dir::open_ambient_dir(&path, cap_std::ambient_authority())
-            .ok()
-            .filter(|dir| Self::is_named(dir, &path));
+        let dir = open_directory(&path);
         Self { path, registry, dir }
     }
+}
 
-    /// The directory opened is the one its canonical path names now: a
-    /// link swapped in while opening (then put back) is not kept.
-    fn is_named(dir: &cap_std::fs::Dir, path: &Path) -> bool {
-        let (Ok(opened), Ok(named)) = (dir.dir_metadata(), std::fs::symlink_metadata(path)) else {
-            return false;
-        };
-        if !opened.is_dir() || !named.is_dir() {
-            return false;
-        }
-        #[cfg(unix)]
-        {
-            use cap_std::fs::MetadataExt as _;
-            use std::os::unix::fs::MetadataExt as _;
-            if (named.dev(), named.ino()) != (opened.dev(), opened.ino()) {
-                return false;
+/// Opens a canonical directory one component at a time, each through its
+/// parent's handle: a component must be, not followed, the directory opened
+/// (same device and inode), so no link swapped in anywhere along the path,
+/// even for a moment, is kept.
+fn open_directory(path: &Path) -> Option<cap_std::fs::Dir> {
+    use std::path::Component;
+    let mut dir = cap_std::fs::Dir::open_ambient_dir("/", cap_std::ambient_authority()).ok()?;
+    for component in path.components() {
+        match component {
+            Component::RootDir => {}
+            Component::Normal(name) => {
+                let next = dir.open_dir(name).ok()?;
+                let (opened, named) = (next.dir_metadata().ok()?, dir.symlink_metadata(name).ok()?);
+                if !opened.is_dir() || !named.is_dir() {
+                    return None;
+                }
+                #[cfg(unix)]
+                {
+                    use cap_std::fs::MetadataExt as _;
+                    if (named.dev(), named.ino()) != (opened.dev(), opened.ino()) {
+                        return None;
+                    }
+                }
+                dir = next;
             }
+            _ => return None,
         }
-        true
     }
+    Some(dir)
 }
 
 /// The canonical directories source may be read from.
@@ -344,16 +353,18 @@ mod tests {
     #[test]
     fn a_root_opened_through_a_link_is_not_kept() {
         let parent = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
-        let outside = tempfile::tempdir().unwrap();
-        let path = parent.path().canonicalize().unwrap().join("app");
+        let parent = parent.path().canonicalize().unwrap();
+        let path = parent.join("app");
         std::fs::create_dir(&path).unwrap();
-        let dir = cap_std::fs::Dir::open_ambient_dir(outside.path(), cap_std::ambient_authority()).unwrap();
-        assert!(!Root::is_named(&dir, &path), "another directory");
-        std::os::unix::fs::symlink(&path, parent.path().join("link")).unwrap();
-        let app = cap_std::fs::Dir::open_ambient_dir(&path, cap_std::ambient_authority()).unwrap();
-        assert!(!Root::is_named(&app, &parent.path().canonicalize().unwrap().join("link")), "a link");
-        assert!(Root::is_named(&app, &path));
-        assert!(Root::open(path, false).dir.is_some());
+        std::fs::write(path.join("lib.rs"), "fn app() {}").unwrap();
+        std::os::unix::fs::symlink(&path, parent.join("link")).unwrap();
+        std::fs::create_dir(parent.join("real")).unwrap();
+        std::os::unix::fs::symlink(parent.join("real"), parent.join("dir-link")).unwrap();
+        assert!(open_directory(&parent.join("link")).is_none(), "the last component a link");
+        assert!(open_directory(&parent.join("dir-link")).is_none(), "a link to a directory");
+        assert!(open_directory(Path::new("relative")).is_none());
+        let root = Root::open(path.clone(), false);
+        assert_eq!(read(&path.join("lib.rs"), &root).as_deref(), Some("fn app() {}"));
     }
 
     #[test]
