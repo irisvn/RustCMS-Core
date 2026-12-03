@@ -29,6 +29,23 @@
    To upgrade to another version than the command's, install that command
    first (`rustcms self-update --version vX.Y.Z`).
 
+## From 0.15.0 to 0.16.0
+
+No migration of the framework and no change to the API: `rustcms upgrade`,
+then build. Then add the kit for AI agents, and commit it:
+
+```sh
+rustcms agents
+git add AGENTS.md CLAUDE.md .claude .rustcms
+```
+
+An existing `CLAUDE.md` is kept (an `@AGENTS.md` line is added at its top);
+an existing `AGENTS.md` without the kit's markers is left alone and reported
+(see [Refreshing the kit](getting-started/ai-agents.md#refreshing-the-kit)).
+The SDK's `VERSION` is 0.16.0 and its `ui` stays 6: extensions need no
+rebuild. **Rollback:** install 0.15.0 again; the kit's files stay and do no
+harm (its links point at the 0.16.0 guide until you remove them).
+
 ## From 0.14.1 to 0.15.0
 
 No migration of the framework: `rustcms upgrade`, then build. **Rollback:**

@@ -1,7 +1,24 @@
 # Release notes
 
-RustCMS is in pre-release. The current version is **0.15.0**; 0.1.0-alpha.0
+RustCMS is in pre-release. The current version is **0.16.0**; 0.1.0-alpha.0
 was the first published one.
+
+## 0.16.0
+
+Nothing to change in an application; to add the kit for AI agents, run
+`rustcms agents` after `rustcms upgrade`
+([upgrade guide](upgrade.md#from-0150-to-0160)).
+
+- **A kit for AI agents**: `rustcms new` writes `AGENTS.md`, `CLAUDE.md` and
+  six skills holding the conventions and the rules that keep an application
+  safe, linked to the guide of the application's version; `rustcms agents`
+  adds it to an existing application and refreshes it after an upgrade,
+  keeping what you edited ([AI agents](getting-started/ai-agents.md)).
+- **The guide as Markdown**: each version of the guide is also published as
+  `llms.txt`, `llms-full.txt` and one Markdown file per page, code samples
+  included ([AI agents](getting-started/ai-agents.md#the-guide-as-markdown)).
+- **Releases** are published as soon as the Linux builds are ready; the macOS
+  build joins them a little later.
 
 ## 0.15.0
 

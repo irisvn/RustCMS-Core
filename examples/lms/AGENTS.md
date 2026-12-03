@@ -4,8 +4,8 @@ Your project's own notes go above or below the RustCMS block. `rustcms agents`
 refreshes only what is between the two markers, and keeps the block as it is
 if you edited it.
 
-<!-- rustcms:agents:begin v0.15.0 -->
-## RustCMS 0.15.0
+<!-- rustcms:agents:begin v0.16.0 -->
+## RustCMS 0.16.0
 
 This is a [RustCMS](https://github.com/irisvn/RustCMS-Core) application: a
 Rust framework for admin panels and headless CMS backends, laid out like a

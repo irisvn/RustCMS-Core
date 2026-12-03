@@ -6,6 +6,8 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.16.0] — 2026-12-03
+
 ### Added
 - A kit for AI agents in applications (ADR 0047): `rustcms new` writes
   `AGENTS.md` (conventions and the rules that keep an application safe),
