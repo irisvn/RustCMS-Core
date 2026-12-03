@@ -231,3 +231,12 @@ very file opened (same device and inode), since cap-std may resolve a final
 link itself; each root's directory is opened once, so a root swapped for a
 link later changes nothing; a request with more panics than are kept gets no
 location (the one dropped may have been the right one).
+
+## Codex verify round 4 (55e18a0)
+
+Two findings, both fixed: a root's directory is kept only if it is the one
+its canonical path names after opening (same device and inode, not a link),
+so a link swapped in while opening then put back is not used; a panic gets no
+location when a panic with the same message happened outside any request
+meanwhile (counted per message in 64 buckets), since a spawned task's panic
+resumed with `resume_unwind` runs no hook.

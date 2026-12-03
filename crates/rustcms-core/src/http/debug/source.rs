@@ -47,8 +47,30 @@ struct Root {
 
 impl Root {
     fn open(path: PathBuf, registry: bool) -> Self {
-        let dir = cap_std::fs::Dir::open_ambient_dir(&path, cap_std::ambient_authority()).ok();
+        let dir = cap_std::fs::Dir::open_ambient_dir(&path, cap_std::ambient_authority())
+            .ok()
+            .filter(|dir| Self::is_named(dir, &path));
         Self { path, registry, dir }
+    }
+
+    /// The directory opened is the one its canonical path names now: a
+    /// link swapped in while opening (then put back) is not kept.
+    fn is_named(dir: &cap_std::fs::Dir, path: &Path) -> bool {
+        let (Ok(opened), Ok(named)) = (dir.dir_metadata(), std::fs::symlink_metadata(path)) else {
+            return false;
+        };
+        if !opened.is_dir() || !named.is_dir() {
+            return false;
+        }
+        #[cfg(unix)]
+        {
+            use cap_std::fs::MetadataExt as _;
+            use std::os::unix::fs::MetadataExt as _;
+            if (named.dev(), named.ino()) != (opened.dev(), opened.ino()) {
+                return false;
+            }
+        }
+        true
     }
 }
 
@@ -316,6 +338,22 @@ mod tests {
         std::fs::rename(&path, parent.path().join("moved")).unwrap();
         std::os::unix::fs::symlink(outside.path(), &path).unwrap();
         assert_eq!(read(&path.join("lib.rs"), &root).as_deref(), Some("fn app() {}"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_root_opened_through_a_link_is_not_kept() {
+        let parent = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let path = parent.path().canonicalize().unwrap().join("app");
+        std::fs::create_dir(&path).unwrap();
+        let dir = cap_std::fs::Dir::open_ambient_dir(outside.path(), cap_std::ambient_authority()).unwrap();
+        assert!(!Root::is_named(&dir, &path), "another directory");
+        std::os::unix::fs::symlink(&path, parent.path().join("link")).unwrap();
+        let app = cap_std::fs::Dir::open_ambient_dir(&path, cap_std::ambient_authority()).unwrap();
+        assert!(!Root::is_named(&app, &parent.path().canonicalize().unwrap().join("link")), "a link");
+        assert!(Root::is_named(&app, &path));
+        assert!(Root::open(path, false).dir.is_some());
     }
 
     #[test]

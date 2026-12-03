@@ -210,6 +210,9 @@ the standard library's line), so the page also keeps a backtrace and shows
 the first frame in your project's files. Backtraces need line tables: the
 default `cargo run` profile has them; with `CARGO_PROFILE_DEV_DEBUG=0` only
 `?` and closures keep a location. A panic shows the panic's own line.
+When the page cannot tell which panic it was (the same message panicked
+twice, or a spawned task's panic was resumed with `resume_unwind`), it shows
+no location rather than a wrong one.
 
 **What it hides.** Headers are shown from a short list (`accept`, `host`,
 `user-agent`, `content-type`, `sec-fetch-*`, `x-request-id`, …): never
