@@ -61,7 +61,8 @@ These are enforced by RustCMS where it can; never work around them.
    pages use `AdminRoutes` with `AdminAccess`. Streams exist only as
    `AdminRoutes::events` taking `LiveSession` (read-only, rechecked); sockets
    only as `AdminRoutes::socket` taking `LiveSocket`, and every command calls
-   `socket.authorize()` when it runs. Never add raw SSE or WebSocket routes.
+   `socket.authorize()` when it runs, then checks its own permission on the
+   principal that returns. Never add raw SSE or WebSocket routes.
    https://irisvn.github.io/RustCMS/dev/basics/routing.html#access, https://irisvn.github.io/RustCMS/dev/admin/realtime.html
 2. **Only declared columns leave the server.** Admin fields, field rules and a
    resource's `scope()` are enforced on the server for every path, including

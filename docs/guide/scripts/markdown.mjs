@@ -135,8 +135,9 @@ function parseLink(text, i) {
   const opener = text[k]
   const closer = { '"': '"', "'": "'", '(': ')' }[opener]
   if (closer && k > afterStart) {
-    const end = text.indexOf(closer, k + 1)
-    if (end < 0) return null
+    let end = k + 1
+    while (end < text.length && text[end] !== closer) end += text[end] === '\\' ? 2 : 1
+    if (end >= text.length) return null
     k = end + 1
     ws()
   }
@@ -147,12 +148,20 @@ function parseLink(text, i) {
 // Link and image destinations, reference definitions and HTML `href`/`src`
 // of a run of prose rewritten by `fix`; code spans kept as they are.
 export function rewriteProse(text, fix) {
-  text = text.replace(/^([ \t]{0,3}\[[^\]\n]+\]:[ \t]*)(<[^>\n]*>|\S+)/gm, (_, head, dest) =>
-    head + (dest.startsWith('<') ? `<${fix(dest.slice(1, -1))}>` : fix(dest)))
   let result = ''
   let i = 0
   while (i < text.length) {
     const c = text[i]
+    // A reference definition at the start of a line; its destination may be on the next line.
+    if (i === 0 || text[i - 1] === '\n') {
+      const def = /^([ \t]{0,3}\[[^\]\n]+\]:[ \t]*\n?[ \t]*)(<[^>\n]*>|[^\s<]\S*)/.exec(text.slice(i))
+      if (def) {
+        const dest = def[2]
+        result += def[1] + (dest.startsWith('<') ? `<${fix(dest.slice(1, -1))}>` : fix(dest))
+        i += def[0].length
+        continue
+      }
+    }
     if (c === '\\') { result += text.slice(i, i + 2); i += 2; continue }
     if (c === '`') {
       const span = codeSpan(text, i)
@@ -164,7 +173,8 @@ export function rewriteProse(text, fix) {
     if (c === '<') {
       const tag = /^<(?:a|img|source)\b[^>]*>/i.exec(text.slice(i))
       if (tag) {
-        result += tag[0].replace(/\b(href|src)=(?:"([^"]*)"|'([^']*)')/g, (_, attr, d1, d2) => `${attr}="${fix(d1 ?? d2)}"`)
+        result += tag[0].replace(/(\s)(href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi,
+          (_, sp, attr, d1, d2, d3) => `${sp}${attr}="${fix(d1 ?? d2 ?? d3)}"`)
         i += tag[0].length
         continue
       }

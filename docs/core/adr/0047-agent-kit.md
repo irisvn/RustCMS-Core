@@ -39,7 +39,7 @@ and an application may use a release tag, a branch or a local checkout.
    RustCMS-Core (or a registry version) → `/v/X.Y.Z/`; a branch, a revision,
    a path or another repository → `/dev/` with a warning. Versions before
    0.15.0 are refused (the kit's text would not be true for them). `rustcms new` uses the
-   command's version (`/dev/` for `--rustcms-path` and `--in-workspace`).
+   command's version (`/dev/` for `--rustcms-path`).
 4. **Never overwrite the developer's edits**: `.rustcms/agents.json` records
    the checksum of each file as installed (for `AGENTS.md`, of the block
    between `<!-- rustcms:agents:begin vX.Y.Z -->` and

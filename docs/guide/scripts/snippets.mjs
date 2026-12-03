@@ -49,23 +49,34 @@ export function lines() {
       if (m && m[2][0] === fence.char && m[2].length >= fence.length && !m[3].trim()) fence = null
       return { code: true, base: list }
     }
-    const indent = indentOf(line)
     if (!line.trim()) {
       blank = true
       paragraph = false
       return { code: false, base: list }
     }
-    const item = /^([ \t]*)([-*+]|\d+[.)])([ \t]+)/.exec(line)
+    // Inside a quote, indentation counts after the `>` markers.
+    const quote = /^[ \t]*(?:>[ \t]?)+/.exec(line)
+    const indent = quote ? indentOf(line.slice(quote[0].length)) : indentOf(line)
+    const item = /^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+|$)/.exec(line)
     if (item && indent - list < 4) {
-      list = indentOf(item[0])
+      // The item's content column: after the marker and its spaces (one when
+      // five or more follow, which start indented code).
+      const spaces = indentOf(item[3])
+      list = indentOf(item[1]) + item[2].length + (spaces >= 5 || !spaces ? 1 : spaces)
       blank = false
+      const f = /^(`{3,}|~{3,})(.*)$/.exec(line.slice(item[0].length))
+      if (f && !(f[1][0] === '`' && f[2].includes('`'))) {
+        fence = { char: f[1][0], length: f[1].length }
+        paragraph = false
+        return { code: true, base: list }
+      }
       paragraph = true
       return { code: false, base: list, item: true }
     }
     // Text back at the margin after a blank line ends the list.
     if (list && blank && indent < list) list = 0
     blank = false
-    if (!paragraph && indent - list >= 4) return { code: true, base: list } // indented code
+    if (!paragraph && indent - (quote ? 0 : list) >= 4) return { code: true, base: list } // indented code
     if (m && !(m[2][0] === '`' && m[3].includes('`'))) {
       fence = { char: m[2][0], length: m[2].length }
       paragraph = false
