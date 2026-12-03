@@ -31,7 +31,9 @@ so a forgotten value in production must stay harmless.
    makes it current while the request's service is called and polled, and a
    panic hook (installed once, chaining) writes the panic's location there.
    A panic gets a location only when exactly one panic of the request had
-   its message (caught, then resumed: no location rather than a wrong one).
+   its message, none was dropped past the bound, and no panic with that
+   message happened outside any request meanwhile (a spawned task's panic
+   resumed here runs no hook): no location rather than a wrong one.
    The matched route is written there too, so both survive unwinding. Nothing
    is cut before `redact`: the report bounds messages and causes.
 3. **Rendering.** `AppError::into_response` puts a `Report` in the response's
@@ -50,7 +52,8 @@ so a forgotten value in production must stay harmless.
    roots (the current directory when it is a Cargo project, never `/` or
    `$HOME`; rustcms's workspace; Cargo's registry and git checkouts), the
    resolved file a `.rs`, opened under its root's directory handle (opened
-   once, so a root swapped for a link later changes nothing) with `cap-std`
+   once and kept only if it is the directory its canonical path names, so a
+   root swapped for a link before or after changes nothing) with `cap-std`
    (no link or `..` leaves it, even if a directory was swapped meanwhile),
    without blocking (`O_NONBLOCK`), the name not followed being the very
    regular file opened (same device and inode), at most 1 MB; messages and

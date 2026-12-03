@@ -17,7 +17,7 @@ use std::cell::RefCell;
 use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Once, OnceLock};
 
 use axum::body::Body;
@@ -198,13 +198,44 @@ impl Report {
 
 /// Made by [`render`] for a request that may see the page, filled inside the
 /// router: survives a panic's unwinding, unlike response extensions.
-#[derive(Default)]
 pub(crate) struct Context {
     route: OnceLock<String>,
     /// Every panic seen while this request ran (bounded), caught or not.
     panics: Mutex<Vec<Panicked>>,
     /// More panics than [`MAX_PANICS`]: some were not kept.
     dropped: AtomicBool,
+    /// [`OUTSIDE`] when the request started.
+    outside: [usize; OUTSIDE_BUCKETS],
+}
+
+impl Context {
+    fn new() -> Self {
+        Self {
+            route: OnceLock::new(),
+            panics: Mutex::default(),
+            dropped: AtomicBool::new(false),
+            outside: std::array::from_fn(|i| OUTSIDE[i].load(Ordering::Relaxed)),
+        }
+    }
+
+    /// Every panic with this message that may have reached this request was
+    /// kept: none dropped, none outside any request meanwhile (a task's panic
+    /// can be resumed here without the hook running again).
+    fn complete(&self, message: Option<&str>) -> bool {
+        let bucket = outside_bucket(message);
+        !self.dropped.load(Ordering::Relaxed) && OUTSIDE[bucket].load(Ordering::Relaxed) == self.outside[bucket]
+    }
+}
+
+/// Panics seen outside any request's context (spawned tasks, other threads),
+/// counted by message (hashed into buckets: a collision only hides a location).
+static OUTSIDE: [AtomicUsize; OUTSIDE_BUCKETS] = [const { AtomicUsize::new(0) }; OUTSIDE_BUCKETS];
+const OUTSIDE_BUCKETS: usize = 64;
+
+fn outside_bucket(message: Option<&str>) -> usize {
+    use std::hash::{BuildHasher as _, BuildHasherDefault, DefaultHasher};
+    // Fixed keys: the same message lands in the same bucket on every thread.
+    (BuildHasherDefault::<DefaultHasher>::default().hash_one(message) % OUTSIDE_BUCKETS as u64) as usize
 }
 
 /// Panics kept per request: enough for a few caught ones before the last.
@@ -231,6 +262,9 @@ fn install_panic_hook() {
         std::panic::set_hook(Box::new(move |info| {
             if let Some(location) = info.location() {
                 let context = CURRENT.try_with(|current| current.borrow().clone()).ok().flatten();
+                if context.is_none() {
+                    OUTSIDE[outside_bucket(info.payload_as_str())].fetch_add(1, Ordering::Relaxed);
+                }
                 if let Some(context) = context {
                     let panicked = Panicked {
                         file: location.file().to_owned(),
@@ -390,7 +424,7 @@ pub(crate) async fn render(State(gate): State<Gate>, mut req: Request, next: Nex
         response.extensions_mut().remove::<Caught>();
         return response;
     }
-    let context = Arc::new(Context::default());
+    let context = Arc::new(Context::new());
     req.extensions_mut().insert(context.clone());
     let html = wants_html(req.headers());
     let head = req.method() == Method::HEAD;
@@ -411,8 +445,7 @@ pub(crate) async fn render(State(gate): State<Gate>, mut req: Request, next: Nex
             let mut panics = context.panics.lock().map(|mut p| std::mem::take(&mut *p)).unwrap_or_default();
             panics.retain(|p| p.message == message);
             // A panic not kept may have been this one.
-            let complete = !context.dropped.load(Ordering::Relaxed);
-            let captured = (complete && panics.len() == 1).then(|| panics.remove(0));
+            let captured = (context.complete(message.as_deref()) && panics.len() == 1).then(|| panics.remove(0));
             Some(Report::panic(message.as_deref(), captured))
         }
         None => response.extensions_mut().remove::<Report>(),

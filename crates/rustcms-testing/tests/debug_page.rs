@@ -343,6 +343,16 @@ fn panics() -> Router<AppState> {
             }),
         )
         .route(
+            "/from-a-task",
+            get(|| async {
+                // A panic caught here, then a task's panic (same message) resumed:
+                // the hook never ran for it in this request.
+                let _ = std::panic::catch_unwind(|| panic!("task"));
+                let failed = tokio::task::spawn_blocking(|| panic!("task")).await.unwrap_err();
+                std::panic::resume_unwind(failed.into_panic())
+            }),
+        )
+        .route(
             "/caught-then-other",
             get(|| async {
                 // A panic caught inside the handler, then another one.
@@ -418,7 +428,7 @@ async fn each_panic_is_its_own_in_nested_routers() {
     assert!(location.ends_with(&format!(":{}", line_of("// SECOND PANIC"))), "{body}");
 
     // Two panics with the panic's message: which one is unknown, so no location.
-    for path in ["/nested/same-message", "/nested/resumed", "/nested/many"] {
+    for path in ["/nested/same-message", "/nested/resumed", "/nested/many", "/nested/from-a-task"] {
         let body: Value = serde_json::from_slice(&from(&app, LOCAL, fetch(path)).await.body).unwrap();
         assert_eq!(body["debug"]["panic"], true, "{path}");
         assert!(body["debug"]["location"].is_null(), "{path}: {body}");
