@@ -204,26 +204,18 @@ pub(crate) struct Context {
     panics: Mutex<Vec<Panicked>>,
     /// More panics than [`MAX_PANICS`]: some were not kept.
     dropped: AtomicBool,
-    /// [`OUTSIDE`] when the request started.
-    outside: [usize; OUTSIDE_BUCKETS],
 }
 
 impl Context {
     fn new() -> Self {
-        Self {
-            route: OnceLock::new(),
-            panics: Mutex::default(),
-            dropped: AtomicBool::new(false),
-            outside: std::array::from_fn(|i| OUTSIDE[i].load(Ordering::Relaxed)),
-        }
+        Self { route: OnceLock::new(), panics: Mutex::default(), dropped: AtomicBool::new(false) }
     }
 
     /// Every panic with this message that may have reached this request was
-    /// kept: none dropped, none outside any request meanwhile (a task's panic
-    /// can be resumed here without the hook running again).
+    /// kept: none dropped, and none ever outside a request (a task's panic,
+    /// even an old one, can be resumed here without the hook running again).
     fn complete(&self, message: Option<&str>) -> bool {
-        let bucket = outside_bucket(message);
-        !self.dropped.load(Ordering::Relaxed) && OUTSIDE[bucket].load(Ordering::Relaxed) == self.outside[bucket]
+        !self.dropped.load(Ordering::Relaxed) && OUTSIDE[outside_bucket(message)].load(Ordering::Relaxed) == 0
     }
 }
 
