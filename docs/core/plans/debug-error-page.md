@@ -223,3 +223,11 @@ link after resolving is not followed); a panic's location only when exactly
 one panic of the request had its message (caught-then-resumed panics get
 none); the panel's Copy works without a clipboard API (text shown to copy by
 hand); the page's fallback shows the report when the clipboard is refused.
+
+## Codex verify round 3 (e48c861)
+
+Three findings, all fixed: the last component, not followed, must be the
+very file opened (same device and inode), since cap-std may resolve a final
+link itself; each root's directory is opened once, so a root swapped for a
+link later changes nothing; a request with more panics than are kept gets no
+location (the one dropped may have been the right one).

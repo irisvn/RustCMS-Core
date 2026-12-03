@@ -203,6 +203,8 @@ pub(crate) struct Context {
     route: OnceLock<String>,
     /// Every panic seen while this request ran (bounded), caught or not.
     panics: Mutex<Vec<Panicked>>,
+    /// More panics than [`MAX_PANICS`]: some were not kept.
+    dropped: AtomicBool,
 }
 
 /// Panics kept per request: enough for a few caught ones before the last.
@@ -236,10 +238,12 @@ fn install_panic_hook() {
                         message: info.payload_as_str().map(str::to_owned),
                         trace: Some(Arc::new(backtrace::Backtrace::new_unresolved())),
                     };
-                    if let Ok(mut panics) = context.panics.lock()
-                        && panics.len() < MAX_PANICS
-                    {
-                        panics.push(panicked);
+                    if let Ok(mut panics) = context.panics.lock() {
+                        if panics.len() < MAX_PANICS {
+                            panics.push(panicked);
+                        } else {
+                            context.dropped.store(true, Ordering::Relaxed);
+                        }
                     }
                 }
             }
@@ -406,7 +410,9 @@ pub(crate) async fn render(State(gate): State<Gate>, mut req: Request, next: Nex
         Some(Caught(message)) => {
             let mut panics = context.panics.lock().map(|mut p| std::mem::take(&mut *p)).unwrap_or_default();
             panics.retain(|p| p.message == message);
-            let captured = (panics.len() == 1).then(|| panics.remove(0));
+            // A panic not kept may have been this one.
+            let complete = !context.dropped.load(Ordering::Relaxed);
+            let captured = (complete && panics.len() == 1).then(|| panics.remove(0));
             Some(Report::panic(message.as_deref(), captured))
         }
         None => response.extensions_mut().remove::<Report>(),

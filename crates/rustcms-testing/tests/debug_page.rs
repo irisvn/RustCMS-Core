@@ -351,6 +351,17 @@ fn panics() -> Router<AppState> {
             }),
         )
         .route(
+            "/many",
+            get(|| async {
+                // More panics than are kept: the last may not be the one kept.
+                let _ = std::panic::catch_unwind(|| panic!("many"));
+                for _ in 0..8 {
+                    let _ = std::panic::catch_unwind(|| panic!("other"));
+                }
+                many()
+            }),
+        )
+        .route(
             "/resumed",
             get(|| async {
                 // A caught, B (same message) caught, A resumed: ambiguous.
@@ -364,6 +375,10 @@ fn panics() -> Router<AppState> {
 
 fn twice() -> &'static str {
     panic!("twice")
+}
+
+fn many() -> &'static str {
+    panic!("many")
 }
 
 fn second() -> &'static str {
@@ -403,7 +418,7 @@ async fn each_panic_is_its_own_in_nested_routers() {
     assert!(location.ends_with(&format!(":{}", line_of("// SECOND PANIC"))), "{body}");
 
     // Two panics with the panic's message: which one is unknown, so no location.
-    for path in ["/nested/same-message", "/nested/resumed"] {
+    for path in ["/nested/same-message", "/nested/resumed", "/nested/many"] {
         let body: Value = serde_json::from_slice(&from(&app, LOCAL, fetch(path)).await.body).unwrap();
         assert_eq!(body["debug"]["panic"], true, "{path}");
         assert!(body["debug"]["location"].is_null(), "{path}: {body}");
