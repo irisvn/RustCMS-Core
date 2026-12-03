@@ -17,6 +17,10 @@ h2{margin:0 0 .75rem;font-size:1.125rem;font-weight:600}
 .badges{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:4rem}
 .badge-box{display:flex;align-items:center;gap:.375rem;height:1.5rem;padding:0 .375rem;border:1px solid var(--border);border-radius:.375rem;background:var(--panel);font-size:13px}
 .badge-box span:first-child{color:var(--soft)}
+.copy{height:1.5rem;padding:0 .5rem;border:1px solid var(--border);border-radius:.375rem;background:var(--panel);color:var(--fg);font-size:13px;cursor:pointer}
+.copy:hover{border-color:var(--soft)}
+.copy[hidden]{display:none}
+.report{position:absolute;left:-10000px;width:1px;height:1px;opacity:0}
 .request{position:relative;top:1.25rem;display:flex;align-items:center;gap:.75rem;min-height:2.5rem;padding:.375rem .5rem;border:1px solid var(--border);border-radius:.5rem;background:var(--panel);box-shadow:0 1px 2px #0000000d}
 .request>:last-child{min-width:0;overflow-wrap:anywhere;font-size:.875rem;font-weight:300}
 .chip{display:inline-flex;flex-shrink:0;align-items:center;height:1.5rem;padding:0 .375rem;border-radius:.375rem;font-size:.75rem;background:var(--chip)}

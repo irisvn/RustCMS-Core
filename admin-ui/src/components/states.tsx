@@ -1,6 +1,6 @@
 import { Ban, FileQuestion, Loader2, TriangleAlert } from "lucide-react";
 import type * as React from "react";
-import { ApiError } from "@/api/client";
+import { ApiError, debugMarkdown } from "@/api/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useRetryable, useSession, useUncertain } from "@/api/context";
@@ -40,17 +40,36 @@ export function ErrorState({ error }: { error: unknown }) {
     return <Centered icon={<FileQuestion className="size-8 text-muted-foreground" />} title={t("state.notFound")}>{t("state.notFoundText")}</Centered>;
   }
   const message = error instanceof Error ? error.message : t("state.errorText");
-  const causes = error instanceof ApiError ? (error.body.debug?.causes ?? []) : [];
+  const debug = error instanceof ApiError ? error.body.debug : undefined;
   return (
-    <Centered icon={<TriangleAlert className="size-8 text-warning" />} title={t("state.error")}>
-      {message}
-      {causes.length > 0 && (
-        <span className="mt-2 block font-mono text-xs">
-          {t("state.debugCauses")}
-          {causes.map((cause, index) => <span key={index} className="block">{cause}</span>)}
-        </span>
-      )}
-    </Centered>
+    <div>
+      <Centered icon={<TriangleAlert className="size-8 text-warning" />} title={t("state.error")}>
+        {message}
+        {debug && debug.causes.length > 0 && (
+          <span className="mt-2 block font-mono text-xs">
+            {t("state.debugCauses")}
+            {debug.causes.map((cause, index) => <span key={index} className="block">{cause}</span>)}
+          </span>
+        )}
+      </Centered>
+      {debug && error instanceof ApiError && <CopyDebug text={debugMarkdown(debug, error.status)} />}
+    </div>
+  );
+}
+
+/** A local debug server's details, copied as Markdown (ADR 0048). */
+function CopyDebug({ text }: { text: string }) {
+  const t = useT();
+  const [copied, setCopied] = useState<boolean | null>(null);
+  const copy = () => {
+    navigator.clipboard.writeText(text).then(() => setCopied(true), () => setCopied(false));
+  };
+  return (
+    <div className="-mt-8 flex justify-center pb-8">
+      <Button type="button" size="sm" variant="outline" onClick={copy}>
+        {copied === null ? t("state.copyDebug") : copied ? t("state.copiedDebug") : t("state.copyDebugFailed")}
+      </Button>
+    </div>
   );
 }
 

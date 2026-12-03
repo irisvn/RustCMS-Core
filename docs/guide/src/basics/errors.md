@@ -180,6 +180,13 @@ gets:
 - from `fetch`, the admin panel or an API client: the usual JSON with a
   `debug` object. The panel shows it after the error's message.
 
+![The admin panel's error state: the message with the type and location, the causes, and a Copy as Markdown button](/img/basics/debug-panel.webp)
+*Local demo: a list whose query failed, as the panel shows it with a debug server.*
+
+Both have a **Copy as Markdown** button: the error, where it happened, the
+source lines (the failing one marked `>`), the causes and the request, ready
+to paste into an issue or an AI assistant.
+
 ![The debug page: the error's type, message and location, the source around the failing line, then the causes and the request](/img/basics/debug-page.webp)
 *A handler whose `?` failed on a database error (rendered by `debug_page.rs` in rustcms-testing).*
 
@@ -207,18 +214,25 @@ default `cargo run` profile has them; with `CARGO_PROFILE_DEV_DEBUG=0` only
 **What it hides.** Headers are shown from a short list (`accept`, `host`,
 `user-agent`, `content-type`, `sec-fetch-*`, `x-request-id`, …): never
 cookies, `authorization`, CSRF tokens or your own API key headers. Query
-values are replaced by `…`. The request body is never shown. The page has no
-script, its own strict `Content-Security-Policy` and `Cache-Control:
+values are replaced by `…`. The request body is never shown, nor copied by
+the button. The page runs one script, its own (allowed by its hash): the
+copied text sits escaped in the page, never in the script. Source is read
+only from `.rs` files of your project (the directory `serve` started in, when
+it holds a `Cargo.toml`; never `/` or your home directory) and of Cargo's
+registry, at most 1 MB, without following links. Messages and causes are cut
+at 4,000 characters, after `redact` has run. The page has its
+own strict `Content-Security-Policy` and `Cache-Control:
 no-store`. Messages, causes and source lines can still quote data: it is a
 tool for your machine.
 
-**From the same machine** means: the client's address is a loopback address
-(after [trusted proxies](../security/production.md)), the request names a
-local host (`localhost`, `*.localhost`, `127.0.0.1`, `[::1]`, or the host of
-`APP_URL`), and it carries no proxy header (`X-Forwarded-For`, `Forwarded`,
-`X-Real-IP`, …) unless it came through a trusted proxy. So a tunnel that
-shares your local server (ngrok, cloudflared) and a web page that rebinds its
-own name to `127.0.0.1` get the usual answer.
+**From the same machine** means: the connection comes from a loopback
+address, the request names a local host (`localhost`, `*.localhost`,
+`127.0.0.1`, `[::1]`, or the host of `APP_URL`; one `Host`, no user info),
+and it carries no proxy header (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`,
+…), even from a [trusted proxy](../security/production.md): a proxy on your
+machine may forward anyone. So a tunnel that shares your local server (ngrok,
+cloudflared) and a web page that rebinds its own name to `127.0.0.1` get the
+usual answer.
 
 **When it is off** (any other environment, `APP_DEBUG=false`, a client that
 is not on the same machine, or no client address known), every answer is the

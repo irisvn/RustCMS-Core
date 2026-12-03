@@ -194,5 +194,23 @@ machine forwards the Internet from 127.0.0.1, and a DNS-rebinding page reaches
 name or address, or `app.url`'s host) and no proxy header unless the peer is
 a trusted proxy.
 
+Codex verify of c3cf105 (11 findings, all fixed): IPv4-mapped peers and
+trusted proxies (any proxy header now refuses the page); redaction before
+truncation (bounds moved to the report); ambiguous hosts (duplicates, user
+info, ports, authority mismatch); source opened by its resolved name with
+`O_NOFOLLOW | O_NONBLOCK`, cwd a root only when a Cargo project; panics
+captured in a request context made current by a layer inside the catcher
+(no thread-wide "latest"), which also keeps the route across unwinding;
+panic text bounded; the SPA keeps `debug` on unknown-outcome writes. Hook
+tests stay in `debug_page.rs`, a test binary of its own (every test there
+expects the hook), not a subprocess.
+
 Open questions answered: `Internal(Internal)` (breaking, 0.17); loopback required; screenshot
 from a page rendered by a test fixture (no failing demo route); `backtrace` crate.
+
+## Owner's review (2026-12-03)
+
+Asked for a "Copy as Markdown" button to send the error to an AI assistant:
+on the page (one constant script allowed by its hash; the report escaped in a
+`<textarea>`) and on the panel's error state (`debugMarkdown`). Approved the
+look ("oke").

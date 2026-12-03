@@ -19,6 +19,12 @@ const server = setupServer(
       return HttpResponse.json({ message: "CSRF token mismatch.", code: "csrf_mismatch" }, { status: 403 });
     }
     if (url.pathname.endsWith("/slow")) return new HttpResponse(null, { status: 408 });
+    if (url.pathname.endsWith("/debugged")) {
+      return HttpResponse.json({
+        message: "Server error.", code: "internal_error",
+        debug: { type: "blog::StoreDown", message: "the store is down", location: "src/http/posts.rs:42", causes: [], panic: false },
+      }, { status: 500 });
+    }
     if (url.pathname.endsWith("/gateway")) {
       return HttpResponse.json({ message: "Server error.", code: "internal_error" }, { status: 504 });
     }
@@ -133,6 +139,17 @@ describe("ApiClient", () => {
     expect(plain.message).not.toContain("[");
     const nowhere = new ApiError(500, { message: "Server error.", code: "internal_error", debug: { ...debug, location: null } });
     expect(nowhere.message).toMatch(/\[blog::StoreDown\] the store is down$/);
+  });
+
+  it("keeps a local debug server's details on a write whose outcome is unknown", async () => {
+    const error = (await client().post("/debugged", {}).catch((e: unknown) => e)) as ApiError;
+    expect(error.code).toBe("outcome_unknown");
+    expect(error.body.debug?.type).toBe("blog::StoreDown");
+    expect(error.message).toContain("may have been applied");
+    expect(error.message).toMatch(/\[blog::StoreDown @ src\/http\/posts\.rs:42\] the store is down$/);
+    const read = (await client().get("/debugged").catch((e: unknown) => e)) as ApiError;
+    expect(read.code).toBe("internal_error");
+    expect(read.body.debug?.location).toBe("src/http/posts.rs:42");
   });
 
   it("reports a cut-off success body of a write as possibly applied", async () => {

@@ -170,7 +170,7 @@ keeps it complete.
 | `payload_too_large` | 413 | |
 | `validation_failed` | 422 | |
 | `too_many_requests` | 429 | |
-| `internal_error` | 500 | |
+| `internal_error` | 500 | locally, the [debug page](../basics/errors.md#the-debug-page) adds `debug` |
 | `unavailable` | 503 | |
 
 Every body has `message` and `code`; a 409 adds `reason`, a 422 adds `errors`,

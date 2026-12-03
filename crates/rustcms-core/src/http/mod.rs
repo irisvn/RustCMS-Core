@@ -218,7 +218,7 @@ pub(crate) fn router(
         .method_not_allowed_fallback(|| async { AppError::MethodNotAllowed })
         .layer(DefaultBodyLimit::max(largest))
         // Debug page: the matched route, read inside routing.
-        .layer(middleware::from_fn_with_state(debug, debug::remember_route))
+        .layer(middleware::from_fn(debug::remember_route))
         .layer(middleware::from_fn_with_state(limits, limit_body))
         .with_state(state.clone());
     // API mode: the panel's paths are refused in front of the routes (a
@@ -236,6 +236,9 @@ pub(crate) fn router(
         .layer(middleware::from_fn_with_state(Duration::from_secs(http.timeout_secs), with_deadline))
         // Inside the timeout, request id and trace: the 500 keeps the request's
         // id and is logged in its span.
+        // Debug page: the request's context is current while it runs, so a
+        // panic is recorded with the request that panicked.
+        .layer(debug::CaptureLayer)
         .layer(CatchPanicLayer::custom(debug::panic_response))
         // Debug page: inside the timeout, outside the panic catcher (sees its 500).
         .layer(middleware::from_fn_with_state(debug::Gate::of(state.config()), debug::render))

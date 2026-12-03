@@ -5,6 +5,7 @@
 
 use std::net::SocketAddr;
 
+use axum::Router;
 use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::http::{Method, Request, StatusCode};
@@ -128,7 +129,8 @@ async fn a_browser_gets_the_page() {
     assert_eq!(headers["cache-control"], "no-store");
     let csp = headers["content-security-policy"].to_str().unwrap();
     assert!(csp.starts_with("default-src 'none'; style-src 'sha256-"), "{csp}");
-    assert!(!csp.contains("script-src") && !csp.contains("unsafe"), "{csp}");
+    // Only the page's own script and stylesheet, by hash.
+    assert!(csp.contains("; script-src 'sha256-") && !csp.contains("unsafe") && !csp.contains("nonce"), "{csp}");
     assert!(headers.contains_key("x-request-id"));
 
     assert!(page.contains("<h1>debug_page::StoreDown</h1>"), "{page}");
@@ -137,7 +139,8 @@ async fn a_browser_gets_the_page() {
     // The cause is escaped: it cannot close the stylesheet or open a script.
     assert!(page.contains("connection refused &lt;/style&gt;&lt;script&gt;x&lt;/script&gt;"));
     assert_eq!(page.matches("</style>").count(), 1);
-    assert!(!page.contains("<script"));
+    assert_eq!(page.matches("<script").count(), 1, "the button's script only");
+    assert_eq!(page.matches("</textarea>").count(), 1, "the report cannot close its textarea");
     // Where: this file, the failing line marked.
     let line = include_str!("debug_page.rs").lines().position(|l| l.contains("// FAILING LINE")).unwrap() + 1;
     assert!(page.contains(&format!("debug_page.rs:{line}")), "{page}");
@@ -306,25 +309,102 @@ async fn a_tunnel_or_a_rebound_name_gets_the_usual_answer() {
 }
 
 #[tokio::test]
-async fn behind_a_trusted_proxy_the_forwarded_client_decides() {
+async fn even_a_trusted_local_proxy_gets_the_usual_answer() {
+    // A proxy on this machine may forward anyone: any proxy header refuses the
+    // page, whatever `http.trusted_proxies` says (including an IPv4-mapped peer).
     let db = TestDb::sqlite().await;
     let config = test_config(db.url())
         .with("app.debug", true)
         .unwrap()
         .with("app.env", "local")
         .unwrap()
-        .with("app.url", "http://blog.test")
-        .unwrap()
-        .with("http.trusted_proxies", vec!["127.0.0.1/32"])
+        .with("http.trusted_proxies", vec!["127.0.0.1/32", "::1/128"])
         .unwrap();
     let app = TestApp::with_config(build, config, db).await;
-    let request = |forwarded: &str| {
-        let mut request = fetch("/posts/1/fail");
-        request.headers_mut().insert("host", "blog.test".parse().unwrap());
-        request.headers_mut().insert("x-forwarded-for", forwarded.parse().unwrap());
-        request
-    };
-    let body: Value = serde_json::from_slice(&from(&app, LOCAL, request("127.0.0.1")).await.body).unwrap();
-    assert!(body.get("debug").is_some(), "a local client through a local proxy, on app.url's host");
-    assert_eq!(text(&from(&app, LOCAL, request("198.51.100.7")).await), PLAIN, "a remote client");
+    for peer in [LOCAL, "[::ffff:127.0.0.1]:50000", "[::1]:50000"] {
+        for forwarded in ["127.0.0.1", "198.51.100.7", "not an address"] {
+            let mut request = fetch("/posts/1/fail");
+            request.headers_mut().insert("x-forwarded-for", forwarded.parse().unwrap());
+            assert_eq!(text(&from(&app, peer, request).await), PLAIN, "{peer} {forwarded}");
+        }
+    }
+}
+
+fn panics() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/same-message",
+            get(|| async {
+                // A panic caught inside the handler, then one with the same message.
+                let _ = std::panic::catch_unwind(|| panic!("twice"));
+                twice()
+            }),
+        )
+        .route("/not-a-string", get(|| async { not_a_string() }))
+}
+
+fn twice() -> &'static str {
+    panic!("twice") // SECOND PANIC
+}
+
+fn not_a_string() -> &'static str {
+    std::panic::panic_any(7_u8) // NOT A STRING
+}
+
+fn line_of(marker: &str) -> usize {
+    include_str!("debug_page.rs").lines().position(|l| l.contains(marker) && !l.contains("line_of")).unwrap() + 1
+}
+
+async fn nested_app() -> TestApp {
+    let db = TestDb::sqlite().await;
+    let config = test_config(db.url()).with("app.debug", true).unwrap().with("app.env", "local").unwrap();
+    TestApp::with_config(
+        |config| {
+            let mut app = build(config);
+            app.routes(|r| r.nest("/nested", panics()));
+            app
+        },
+        config,
+        db,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn each_panic_is_its_own_in_nested_routers() {
+    let app = nested_app().await;
+    let body: Value = serde_json::from_slice(&from(&app, LOCAL, fetch("/nested/same-message")).await.body).unwrap();
+    assert_eq!(body["debug"]["message"], "twice");
+    let location = body["debug"]["location"].as_str().unwrap_or_default().to_owned();
+    assert!(location.ends_with(&format!(":{}", line_of("// SECOND PANIC"))), "{body}");
+
+    let body: Value = serde_json::from_slice(&from(&app, LOCAL, fetch("/nested/not-a-string")).await.body).unwrap();
+    assert_eq!(body["debug"]["message"], "(a panic without a message)");
+    let location = body["debug"]["location"].as_str().unwrap_or_default().to_owned();
+    assert!(location.ends_with(&format!(":{}", line_of("// NOT A STRING"))), "{body}");
+
+    // The route survives the unwinding.
+    let page = text(&from(&app, LOCAL, navigate("/nested/not-a-string")).await);
+    assert!(page.contains("<dd>/nested/not-a-string</dd>"), "{page}");
+}
+
+#[tokio::test]
+async fn the_page_copies_the_error_as_markdown() {
+    let app = app(true, "local").await;
+    let page = text(&from(&app, LOCAL, navigate("/posts/7/fail?token=query-secret")).await);
+    assert!(page.contains(">Copy as Markdown</button>"));
+    let start = page.find("<textarea id=\"report\"").unwrap();
+    let report = &page[start..page[start..].find("</textarea>").unwrap() + start];
+    assert!(report.contains("# debug_page::StoreDown"), "{report}");
+    assert!(report.contains("the receipt store is down"));
+    assert!(report.contains("## Caused by"));
+    // Escaped in the page; a copy gives the original text.
+    assert!(report.contains("1. connection refused &lt;/style&gt;&lt;script&gt;x&lt;/script&gt;"), "{report}");
+    assert!(report.contains("- Route: `/posts/{id}/fail`"));
+    assert!(report.contains("token=…") && !report.contains("query-secret"));
+    for secret in ["cookie-secret", "bearer-secret", "key-secret"] {
+        assert!(!report.contains(secret), "{secret}");
+    }
+    let line = include_str!("debug_page.rs").lines().position(|l| l.contains("// FAILING LINE")).unwrap() + 1;
+    assert!(report.contains(&format!("&gt;{line:>5} | ")), "the failing line is marked: {report}");
 }

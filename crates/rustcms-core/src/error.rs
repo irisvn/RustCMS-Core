@@ -196,18 +196,9 @@ impl From<sea_orm::DbErr> for AppError {
     }
 }
 
-/// At most this many causes are kept, each at most [`MAX_TEXT`] characters.
+/// At most this many causes are kept (whole: the debug page bounds what it
+/// shows, after any redaction).
 const MAX_CAUSES: usize = 10;
-/// Longest message or cause kept (characters).
-const MAX_TEXT: usize = 4_000;
-
-fn bounded(mut text: String) -> String {
-    if let Some((cut, _)) = text.char_indices().nth(MAX_TEXT) {
-        text.truncate(cut);
-        text.push('…');
-    }
-    text
-}
 
 fn causes(mut source: Option<&(dyn std::error::Error + 'static)>) -> Vec<String> {
     let mut causes = Vec::new();
@@ -215,7 +206,7 @@ fn causes(mut source: Option<&(dyn std::error::Error + 'static)>) -> Vec<String>
         if causes.len() == MAX_CAUSES {
             break;
         }
-        causes.push(bounded(err.to_string()));
+        causes.push(err.to_string());
         source = err.source();
     }
     causes
@@ -252,7 +243,7 @@ impl InternalError {
             name => name,
         };
         Self {
-            message: bounded(message),
+            message,
             type_name,
             location: Location::caller(),
             causes,
@@ -480,8 +471,10 @@ mod internal_tests {
     }
 
     #[test]
-    fn long_messages_are_bounded() {
-        let err = InternalError::new("x".repeat(MAX_TEXT + 10));
-        assert_eq!(err.message().chars().count(), MAX_TEXT + 1);
+    fn a_secret_across_any_length_is_redacted() {
+        // Redaction sees the whole text: nothing is cut before it.
+        let message = format!("{}token=secret-value", "x".repeat(3_995));
+        let err = InternalError::new(message).redact(|text| *text = text.replace("secret-value", "***"));
+        assert!(err.message().ends_with("token=***"));
     }
 }
