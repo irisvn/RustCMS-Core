@@ -23,6 +23,17 @@ describe("debug details on the error page", () => {
     expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
   });
 
+  it("shows the text to copy by hand without a clipboard, or when it refuses", async () => {
+    for (const clipboard of [undefined, { writeText: vi.fn().mockRejectedValue(new Error("denied")) }]) {
+      Object.defineProperty(navigator, "clipboard", { value: clipboard, configurable: true });
+      const { unmount } = render(<ErrorState error={new ApiError(500, { message: "Server error.", code: "internal_error", debug })} />);
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Copy as Markdown" })));
+      expect(screen.getByRole("button", { name: "Copy failed: select the text below" })).toBeInTheDocument();
+      expect(screen.getByRole("textbox")).toHaveValue(debugMarkdown(debug, 500));
+      unmount();
+    }
+  });
+
   it("has no button without details", () => {
     render(<ErrorState error={new ApiError(500, { message: "Server error.", code: "internal_error" })} />);
     expect(screen.queryByRole("button")).toBeNull();

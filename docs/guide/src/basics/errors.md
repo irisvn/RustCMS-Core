@@ -228,8 +228,8 @@ tool for your machine.
 **From the same machine** means: the connection comes from a loopback
 address, the request names a local host (`localhost`, `*.localhost`,
 `127.0.0.1`, `[::1]`, or the host of `APP_URL`; one `Host`, no user info),
-and it carries no proxy header (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`,
-…), even from a [trusted proxy](../security/production.md): a proxy on your
+and it carries no proxy header (`Forwarded`, `Via`, `X-Forwarded-*`,
+`X-Real-IP`, …), even from a [trusted proxy](../security/production.md): a proxy on your
 machine may forward anyone. So a tunnel that shares your local server (ngrok,
 cloudflared) and a web page that rebinds its own name to `127.0.0.1` get the
 usual answer.

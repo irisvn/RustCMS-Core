@@ -4,19 +4,25 @@
   if (!button || !report) return;
   button.hidden = false;
   const label = button.textContent;
-  const done = (text) => {
+  const flash = (text) => {
     button.textContent = text;
     setTimeout(() => { button.textContent = label; }, 2000);
   };
-  button.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(report.value);
-      done("Copied");
-    } catch {
-      // Not a secure context (an http host other than localhost): select and copy.
-      report.focus();
-      report.select();
-      done(document.execCommand("copy") ? "Copied" : "Select and copy below");
+  // Not a secure context (an http host other than localhost) or refused:
+  // show the report selected, to copy by hand.
+  const manual = () => {
+    report.classList.add("shown");
+    report.focus();
+    report.select();
+    let copied = false;
+    try { copied = document.execCommand("copy"); } catch { copied = false; }
+    flash(copied ? "Copied" : "Select all and copy below");
+  };
+  button.addEventListener("click", () => {
+    if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+      manual();
+      return;
     }
+    navigator.clipboard.writeText(report.value).then(() => flash("Copied"), manual);
   });
 })();

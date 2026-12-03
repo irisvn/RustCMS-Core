@@ -132,7 +132,7 @@ export const en = {
   "state.debugCauses": "Caused by:",
   "state.copyDebug": "Copy as Markdown",
   "state.copiedDebug": "Copied",
-  "state.copyDebugFailed": "Copy failed: the browser refused",
+  "state.copyDebugFailed": "Copy failed: select the text below",
   "state.pageNotFound": "Page not found",
   "state.outdated": "The admin bundle is older than the server; update it to use every feature.",
   "state.outdatedReadOnly": "Editing is disabled until then.",

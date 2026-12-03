@@ -44,18 +44,19 @@ pub(crate) struct Gate {
     app_host: Option<String>,
 }
 
-/// Headers a proxy or tunnel adds. Any of them refuses the page: the request
+/// Headers a proxy or tunnel adds (and any `x-forwarded-*`). Any of them
+/// refuses the page: the request
 /// may come from elsewhere through a process on this machine (ngrok,
 /// cloudflared, a local reverse proxy), whatever its socket says.
 const FORWARDING: [&str; 8] = [
     "forwarded",
-    "x-forwarded-for",
-    "x-forwarded-host",
-    "x-forwarded-proto",
+    "via",
     "x-real-ip",
     "cf-connecting-ip",
     "true-client-ip",
     "x-original-forwarded-for",
+    "x-client-ip",
+    "fastly-client-ip",
 ];
 
 impl Gate {
@@ -73,7 +74,10 @@ impl Gate {
         self.on
             && req.extensions().get::<ConnectInfo<SocketAddr>>().is_some_and(|c| loopback(c.0.ip()))
             && req.extensions().get::<ClientIp>().is_some_and(|ip| loopback(ip.0))
-            && !FORWARDING.iter().any(|name| req.headers().contains_key(*name))
+            && !req
+                .headers()
+                .keys()
+                .any(|name| FORWARDING.contains(&name.as_str()) || name.as_str().starts_with("x-forwarded-"))
             && self.local_host(req)
     }
 
@@ -197,8 +201,12 @@ impl Report {
 #[derive(Default)]
 pub(crate) struct Context {
     route: OnceLock<String>,
-    panic: Mutex<Option<Panicked>>,
+    /// Every panic seen while this request ran (bounded), caught or not.
+    panics: Mutex<Vec<Panicked>>,
 }
+
+/// Panics kept per request: enough for a few caught ones before the last.
+const MAX_PANICS: usize = 8;
 
 struct Panicked {
     file: String,
@@ -228,8 +236,10 @@ fn install_panic_hook() {
                         message: info.payload_as_str().map(str::to_owned),
                         trace: Some(Arc::new(backtrace::Backtrace::new_unresolved())),
                     };
-                    if let Ok(mut slot) = context.panic.lock() {
-                        *slot = Some(panicked);
+                    if let Ok(mut panics) = context.panics.lock()
+                        && panics.len() < MAX_PANICS
+                    {
+                        panics.push(panicked);
                     }
                 }
             }
@@ -389,11 +399,14 @@ pub(crate) async fn render(State(gate): State<Gate>, mut req: Request, next: Nex
     };
     let mut response = next.run(req).await;
     let report = match response.extensions_mut().remove::<Caught>() {
-        // A panic: where the hook saw it in this request, when that was this
-        // panic (its message; a non-string payload has none).
+        // A panic: where the hook saw it in this request, only when exactly
+        // one panic of this request had this message (a panic caught, then
+        // another with the same message, then the first resumed: no way to
+        // tell which; no location rather than a wrong one).
         Some(Caught(message)) => {
-            let captured = context.panic.lock().ok().and_then(|mut slot| slot.take());
-            let captured = captured.filter(|p| p.message == message);
+            let mut panics = context.panics.lock().map(|mut p| std::mem::take(&mut *p)).unwrap_or_default();
+            panics.retain(|p| p.message == message);
+            let captured = (panics.len() == 1).then(|| panics.remove(0));
             Some(Report::panic(message.as_deref(), captured))
         }
         None => response.extensions_mut().remove::<Report>(),
