@@ -57,9 +57,9 @@ pub fn new_app(name: &str, parent: &Path, options: &NewOptions<'_>) -> anyhow::R
         in_workspace: options.in_workspace,
     };
     render_dir(&APP_TEMPLATE, &root, &context)?;
-    // The kit for AI agents: the guide of `main` for a local checkout or a
-    // workspace (no tag of its own), this version's otherwise.
-    crate::agents::install_new(&root, name, options.rustcms_path.is_some() || options.in_workspace)?;
+    // The kit for AI agents: the guide of `main` for a local checkout, this
+    // version's for the release tag (in a workspace too).
+    crate::agents::install_new(&root, name, options.rustcms_path.is_some())?;
     println!("Created {}", root.display());
     if options.fetch && !options.in_workspace {
         resolve(&root)?;

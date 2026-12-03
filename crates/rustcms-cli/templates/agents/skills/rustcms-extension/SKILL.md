@@ -14,8 +14,9 @@ description: Customize the RustCMS admin panel in this application with custom p
    Streams only through `AdminRoutes::events`, whose handler takes
    `LiveSession` first: read-only, the access rechecked while it runs.
    Sockets only through `AdminRoutes::socket` with `LiveSocket`: each command
-   calls `socket.authorize()` when it runs (a fresh principal) before doing
-   anything. Never add raw SSE or WebSocket routes.
+   calls `socket.authorize()` when it runs and checks the command's own
+   permission on the principal it returns (never on `live.principal()`)
+   before doing anything. Never add raw SSE or WebSocket routes.
 4. React pages use the SDK in `resources/admin/sdk` (`rustcms make:sdk`
    updates it; edited files are kept). The panel renders the component: never
    call `createRoot`. Commit the built `resources/admin/{js,css}`.

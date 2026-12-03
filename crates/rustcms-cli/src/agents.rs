@@ -77,11 +77,20 @@ struct KitVars {
     skills: bool,
 }
 
-/// `https://github.com/x/y` from a Cargo git source or a repository URL.
+/// `github.com/x/y` from a Cargo git source or a repository URL, whatever
+/// the transport: `https://`, `ssh://git@`, `git@host:path`.
 fn repository(url: &str) -> String {
     let url = url.strip_prefix("git+").unwrap_or(url);
     let url = url.split(['?', '#']).next().unwrap_or_default();
+    let url = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let url = url.split_once('@').map_or(url, |(user, rest)| if user.contains('/') { url } else { rest });
+    let url = url.replacen(':', "/", 1);
     url.trim_end_matches('/').trim_end_matches(".git").to_ascii_lowercase()
+}
+
+/// A Cargo source without its resolved commit (`#…`): what a dependency edge names.
+fn unpinned(source: &str) -> &str {
+    source.split('#').next().unwrap_or_default()
 }
 
 /// The guide of the `rustcms` package that `app` depends on in a `Cargo.lock`
@@ -99,10 +108,11 @@ pub fn docs_from_lock(lock: &str, app: &str) -> anyhow::Result<Docs> {
     let str_of = |p: &toml::Table, key: &str| p.get(key).and_then(toml::Value::as_str).map(str::to_owned);
     let candidates: Vec<&toml::Table> =
         packages.iter().copied().filter(|p| str_of(p, "name").as_deref() == Some("rustcms")).collect();
-    // The application's own edge, `rustcms [version] [(source)]`, picks one.
+    // The application's own edge, `rustcms [version] [(source)]`, picks one:
+    // the local package of that name (no source), not a namesake from a registry.
     let edge = packages
         .iter()
-        .filter(|p| str_of(p, "name").as_deref() == Some(app))
+        .filter(|p| str_of(p, "name").as_deref() == Some(app) && !p.contains_key("source"))
         .flat_map(|p| p.get("dependencies").and_then(toml::Value::as_array).cloned().unwrap_or_default())
         .filter_map(|d| d.as_str().map(str::to_owned))
         .find(|d| d.split_whitespace().next() == Some("rustcms"));
@@ -115,7 +125,7 @@ pub fn docs_from_lock(lock: &str, app: &str) -> anyhow::Result<Docs> {
                 .iter()
                 .copied()
                 .filter(|p| version.is_none_or(|v| str_of(p, "version").as_deref() == Some(v)))
-                .filter(|p| source.is_none_or(|s| str_of(p, "source").as_deref() == Some(s)))
+                .filter(|p| source.is_none_or(|s| str_of(p, "source").is_some_and(|ps| unpinned(&ps) == unpinned(s))))
                 .collect()
         }
         None => candidates,
@@ -193,6 +203,64 @@ fn render_kit(name: &str, docs: &Docs) -> anyhow::Result<BTreeMap<String, String
     Ok(files)
 }
 
+/// The lines of a Markdown text outside code (fences, also after a list marker
+/// or a quote, and indented code), with their byte offset.
+fn prose_lines(text: &str) -> Vec<(usize, &str)> {
+    let mut out = Vec::new();
+    let mut fence: Option<(char, usize)> = None;
+    let mut paragraph = false;
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        let start = offset;
+        offset += line.len();
+        let content = line.trim_end_matches(['\n', '\r']);
+        // Quote markers, then list markers, before a fence.
+        let mut rest = content.trim_start();
+        loop {
+            if let Some(r) = rest.strip_prefix('>') {
+                rest = r.trim_start();
+            } else if let Some(r) = ["- ", "* ", "+ "].iter().find_map(|m| rest.strip_prefix(m)) {
+                rest = r.trim_start();
+            } else if let Some((digits, r)) = rest.split_once(['.', ')'])
+                && !digits.is_empty()
+                && digits.len() <= 9
+                && digits.bytes().all(|b| b.is_ascii_digit())
+                && r.starts_with([' ', '\t'])
+            {
+                rest = r.trim_start();
+            } else {
+                break;
+            }
+        }
+        let run = |c: char| rest.chars().take_while(|&x| x == c).count();
+        if let Some((c, n)) = fence {
+            if run(c) >= n && rest.trim_end().chars().all(|x| x == c) {
+                fence = None;
+            }
+            continue;
+        }
+        if content.trim().is_empty() {
+            paragraph = false;
+            continue;
+        }
+        if let Some(c) = ['`', '~'].into_iter().find(|&c| run(c) >= 3)
+            && !(c == '`' && rest[run(c)..].contains('`'))
+        {
+            fence = Some((c, run(c)));
+            paragraph = false;
+            continue;
+        }
+        let indent: usize =
+            content.chars().take_while(|c| matches!(c, ' ' | '\t')).map(|c| if c == '\t' { 4 } else { 1 }).sum();
+        if indent >= 4 && !paragraph {
+            continue; // indented code
+        }
+        paragraph = true;
+        out.push((start, line));
+    }
+    out
+}
+
 /// The RustCMS block of an `AGENTS.md`, from its begin marker line to its end
 /// marker line: `None` without markers. Only whole lines outside code fences
 /// count; a line that mentions a marker otherwise, or a duplicated, missing
@@ -200,23 +268,9 @@ fn render_kit(name: &str, docs: &Docs) -> anyhow::Result<BTreeMap<String, String
 fn block(text: &str) -> Result<Option<std::ops::Range<usize>>, String> {
     let mut begins = Vec::new();
     let mut ends = Vec::new();
-    let mut fence: Option<(char, usize)> = None;
-    let mut offset = 0;
-    for (number, line) in text.split_inclusive('\n').enumerate() {
-        let start = offset;
-        offset += line.len();
+    for (start, line) in prose_lines(text) {
+        let number = text[..start].matches('\n').count();
         let trimmed = line.trim();
-        let run = |c: char| trimmed.chars().take_while(|&x| x == c).count();
-        if let Some((c, n)) = fence {
-            if run(c) >= n && trimmed.chars().all(|x| x == c) {
-                fence = None;
-            }
-            continue;
-        }
-        if let Some(c) = ['`', '~'].into_iter().find(|&c| run(c) >= 3) {
-            fence = Some((c, run(c)));
-            continue;
-        }
         if !trimmed.contains(MARKER) {
             continue;
         }
@@ -292,6 +346,13 @@ fn write_atomic(path: &Path, contents: &str) -> anyhow::Result<()> {
     std::fs::create_dir_all(dir)?;
     let mut temp = tempfile::NamedTempFile::new_in(dir).with_context(|| format!("writing in {}", dir.display()))?;
     std::io::Write::write_all(&mut temp, contents.as_bytes())?;
+    // The file's permissions are kept; a new file gets the usual 0644, not the temporary 0600.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(path).map_or(0o644, |m| m.permissions().mode() & 0o7777);
+        temp.as_file().set_permissions(std::fs::Permissions::from_mode(mode))?;
+    }
     temp.persist(path).with_context(|| format!("writing {}", path.display()))?;
     Ok(())
 }
@@ -339,7 +400,9 @@ pub fn refresh(root: &Path, name: &str, docs: &Docs, options: &Options) -> anyho
                     write(&path, fresh)?;
                     report.written.push(rel.clone());
                 }
-                Some(text) if text.lines().any(|l| l.trim() == IMPORT) => report.unchanged.push(rel.clone()),
+                Some(text) if prose_lines(&text).iter().any(|(_, l)| l.trim() == IMPORT) => {
+                    report.unchanged.push(rel.clone())
+                }
                 Some(text) => {
                     let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
                     write(&path, &format!("{IMPORT}{newline}{newline}{text}"))?;
@@ -560,12 +623,48 @@ mod tests {
         assert!(docs_from_lock("version = 4\n", "blog").is_err(), "no rustcms package");
     }
 
+    /// Cargo's edge names a git source without its commit; a namesake from a
+    /// registry is not the application; ssh is the same repository.
+    #[test]
+    fn edges_sources_and_transports() {
+        let core = "git+https://github.com/irisvn/RustCMS-Core";
+        let lock = format!(
+            "version = 4\n\n[[package]]\nname = \"blog\"\nversion = \"0.1.0\"\ndependencies = [\"rustcms 0.16.0 ({core}?tag=v0.16.0)\"]\n\n\
+             [[package]]\nname = \"blog\"\nversion = \"0.0.9\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\ndependencies = [\"rustcms 0.16.0 ({core}?branch=main)\"]\n\n\
+             [[package]]\nname = \"rustcms\"\nversion = \"0.16.0\"\nsource = \"{core}?branch=main#b\"\n\n\
+             [[package]]\nname = \"rustcms\"\nversion = \"0.16.0\"\nsource = \"{core}?tag=v0.16.0#a\"\n"
+        );
+        assert_eq!(docs_from_lock(&lock, "blog").unwrap(), Docs::Release(v("0.16.0")));
+        for ssh in ["git+ssh://git@github.com/irisvn/RustCMS-Core.git", "git+ssh://git@github.com/irisvn/rustcms-core"]
+        {
+            assert_eq!(docs(Some(&format!("{ssh}?tag=v0.16.0#abc")), "0.16.0"), Docs::Release(v("0.16.0")), "{ssh}");
+        }
+        assert_eq!(repository("git@github.com:irisvn/RustCMS-Core.git"), "github.com/irisvn/rustcms-core");
+        assert_eq!(
+            docs(Some("git+ssh://git@example.com/irisvn/RustCMS-Core?tag=v0.16.0#abc"), "0.16.0"),
+            Docs::Dev(v("0.16.0"))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn permissions_are_kept() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = app();
+        refresh(dir.path(), "blog", &Docs::Release(v("0.16.0")), &OPTS).unwrap();
+        let mode = |rel: &str| std::fs::metadata(dir.path().join(rel)).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(AGENTS), 0o644);
+        std::fs::set_permissions(dir.path().join(AGENTS), std::fs::Permissions::from_mode(0o664)).unwrap();
+        refresh(dir.path(), "blog", &Docs::Release(v("0.17.0")), &OPTS).unwrap();
+        assert_eq!(mode(AGENTS), 0o664);
+    }
+
     /// A workspace lock with two applications on two versions: each gets its own.
     #[test]
     fn the_application_s_own_edge_picks_the_package() {
         let core = "git+https://github.com/irisvn/RustCMS-Core";
         let lock = format!(
-            "version = 4\n\n[[package]]\nname = \"blog\"\nversion = \"0.1.0\"\ndependencies = [\"rustcms 0.16.0 ({core}?tag=v0.16.0#a)\"]\n\n\
+            "version = 4\n\n[[package]]\nname = \"blog\"\nversion = \"0.1.0\"\ndependencies = [\"rustcms 0.16.0 ({core}?tag=v0.16.0)\"]\n\n\
              [[package]]\nname = \"shop\"\nversion = \"0.1.0\"\ndependencies = [\"rustcms 0.17.0\"]\n\n\
              [[package]]\nname = \"rustcms\"\nversion = \"0.16.0\"\nsource = \"{core}?tag=v0.16.0#a\"\n\n\
              [[package]]\nname = \"rustcms\"\nversion = \"0.17.0\"\nsource = \"{core}?tag=v0.17.0#b\"\n"
@@ -781,6 +880,10 @@ mod tests {
         assert_eq!(read(dir.path(), CLAUDE), "@AGENTS.md\n\n# Ours\n");
         refresh(dir.path(), "blog", &Docs::Release(v("0.16.0")), &OPTS).unwrap();
         assert_eq!(read(dir.path(), CLAUDE), "@AGENTS.md\n\n# Ours\n", "added once");
+        // An import shown in a code block is not active.
+        std::fs::write(dir.path().join(CLAUDE), "```\n@AGENTS.md\n```\n").unwrap();
+        refresh(dir.path(), "blog", &Docs::Release(v("0.16.0")), &OPTS).unwrap();
+        assert_eq!(read(dir.path(), CLAUDE), "@AGENTS.md\n\n```\n@AGENTS.md\n```\n");
     }
 
     #[test]
@@ -825,7 +928,10 @@ mod tests {
         let dir = app();
         let root = dir.path();
         refresh(root, "blog", &Docs::Release(v("0.16.0")), &OPTS).unwrap();
-        let example = "\n```md\n<!-- rustcms:agents:begin v9.9.9 -->\n<!-- rustcms:agents:end -->\n```\n";
+        let example = "\n```md\n<!-- rustcms:agents:begin v9.9.9 -->\n<!-- rustcms:agents:end -->\n```\n\n\
+             - an example in a list:\n- ```md\n  <!-- rustcms:agents:end -->\n  ```\n\n\
+             > ```\n> <!-- rustcms:agents:end -->\n> ```\n\n\
+             Indented:\n\n    <!-- rustcms:agents:end -->\n";
         let text = format!("{}{example}", read(root, AGENTS));
         std::fs::write(root.join(AGENTS), &text).unwrap();
         let report = refresh(root, "blog", &Docs::Release(v("0.17.0")), &OPTS).unwrap();

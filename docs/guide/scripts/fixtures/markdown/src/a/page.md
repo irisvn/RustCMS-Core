@@ -11,6 +11,23 @@ Angle: [a](<../b.md#there>). Parens: [q](../b.md?x=1#there), [e](../b), [404](/4
 <img src="/img/shot.webp" alt="shot"> and a [ref].
 
 [ref]: ../b.md#there
+[next]:
+  ../b.md
+
+Escaped: [x](../b.md "a \"q\" b"). HTML: <a HREF = "../b.md">b</a> <img src=/img/shot.webp>.
+Code spanning lines: `x
+[ref]: absent.md` stays.
+
+- A list item, then a snippet indented four spaces:
+
+    <<< @/../code.rs#shown
+
+- ```md
+  [in a list fence](absent.md)
+  <<< not an import
+  ```
+
+>     [quoted indented code](absent.md)
 
 1. A step:
 
