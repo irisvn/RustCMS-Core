@@ -1,6 +1,7 @@
 //! HTTP stack: middleware, JSON extractor, client IP, health check.
 
 pub mod api;
+pub(crate) mod debug;
 
 pub use api::{ApiPage, ApiPageMeta, Pagination, Validate, Validated};
 
@@ -205,11 +206,19 @@ pub(crate) fn router(
     for wrap in middleware {
         router = wrap(router, state.clone());
     }
+    let debug = debug::enabled(state.config());
+    if debug {
+        debug::enable();
+    } else if state.config().app.debug && state.config().app.env == crate::config::Environment::Production {
+        tracing::warn!("APP_DEBUG is set in production: ignored, the debug error page stays off");
+    }
     let router = router
         .route("/health", get(health))
         .fallback(|| async { AppError::NotFound })
         .method_not_allowed_fallback(|| async { AppError::MethodNotAllowed })
         .layer(DefaultBodyLimit::max(largest))
+        // Debug page: the matched route, read inside routing.
+        .layer(middleware::from_fn_with_state(debug, debug::remember_route))
         .layer(middleware::from_fn_with_state(limits, limit_body))
         .with_state(state.clone());
     // API mode: the panel's paths are refused in front of the routes (a
@@ -227,7 +236,9 @@ pub(crate) fn router(
         .layer(middleware::from_fn_with_state(Duration::from_secs(http.timeout_secs), with_deadline))
         // Inside the timeout, request id and trace: the 500 keeps the request's
         // id and is logged in its span.
-        .layer(CatchPanicLayer::custom(panic_response))
+        .layer(CatchPanicLayer::custom(debug::panic_response))
+        // Debug page: inside the timeout, outside the panic catcher (sees its 500).
+        .layer(middleware::from_fn_with_state(debug::Gate::of(state.config()), debug::render))
         .layer(TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, Duration::from_secs(http.timeout_secs)))
         .layer(middleware::from_fn_with_state(state.clone(), client_ip))
         .layer(PropagateRequestIdLayer::new(REQUEST_ID))
@@ -247,14 +258,6 @@ async fn refuse_paths(State(refused): State<std::sync::Arc<Vec<String>>>, req: R
         return AppError::NotFound.into_response();
     }
     next.run(req).await
-}
-
-/// A handler's (or middleware's) panic: the standard 500 with a fixed log
-/// line in the request's span. The payload is never logged here nor sent (it
-/// may hold data; Rust's panic hook has already printed it to stderr). A stream
-/// that already answered cannot become a 500.
-fn panic_response(_payload: Box<dyn std::any::Any + Send>) -> Response {
-    AppError::Internal("handler panicked".to_owned()).into_response()
 }
 
 /// Keeps a client's `x-request-id` only when it is a short token (letters,

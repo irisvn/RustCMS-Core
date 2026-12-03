@@ -727,9 +727,10 @@ impl<T: SettingsPage> DynSettings for SettingsAdapter<T> {
                 Redactor::new(&[before, after]).clean(&mut message);
                 AppError::BadRequest(message)
             }
-            AppError::Internal(mut message) => {
-                Redactor::new(&[before, after]).clean(&mut message);
-                AppError::Internal(message)
+            // The message and every cause (the debug page shows causes).
+            AppError::Internal(detail) => {
+                let redactor = Redactor::new(&[before, after]);
+                AppError::Internal(detail.redact(|text| redactor.clean(text)))
             }
             other => other,
         })

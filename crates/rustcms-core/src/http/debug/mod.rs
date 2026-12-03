@@ -1,0 +1,500 @@
+//! The local debug page (ADR 0048): a 500 from [`AppError::Internal`] or a
+//! caught panic answers its details (type, message, location, source around
+//! it, causes, the request) instead of "Server error.".
+//!
+//! On only when the router is built with `app.debug` and `app.env = local`,
+//! and only for a loopback client (resolved through the trusted proxies)
+//! that names a local host: a tunnel (ngrok, …) that forwards the Internet
+//! from 127.0.0.1, or a DNS-rebinding page, gets the usual answer.
+//! Everything else answers as before: the [`Report`] put in a response's
+//! extensions by `AppError::into_response` never reaches the wire unless the
+//! middleware of a debug router renders it.
+
+mod page;
+mod source;
+
+use std::cell::RefCell;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
+use std::sync::Once;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use axum::body::Body;
+use axum::extract::{ConnectInfo, MatchedPath, Request, State};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use ipnet::IpNet;
+use serde::Serialize;
+
+use super::ClientIp;
+use crate::config::{Config, Environment};
+use crate::error::{AppError, InternalError};
+
+/// Whether a router built from `config` renders debug pages.
+pub(crate) fn enabled(config: &Config) -> bool {
+    config.app.debug && config.app.env == Environment::Local
+}
+
+/// Who may see the page, decided per request.
+#[derive(Clone)]
+pub(crate) struct Gate {
+    on: bool,
+    trusted: Arc<Vec<IpNet>>,
+    /// The host of `app.url`, also accepted as local.
+    app_host: Option<String>,
+}
+
+/// Headers a proxy or tunnel adds: present without a trusted proxy in front,
+/// the request did not come from this machine, whatever its socket says.
+const FORWARDING: [&str; 7] = [
+    "forwarded",
+    "x-forwarded-for",
+    "x-forwarded-host",
+    "x-real-ip",
+    "cf-connecting-ip",
+    "true-client-ip",
+    "x-original-forwarded-for",
+];
+
+impl Gate {
+    pub(crate) fn of(config: &Config) -> Self {
+        let app_host = axum::http::Uri::try_from(config.app.url.as_str())
+            .ok()
+            .and_then(|uri| uri.host().map(|h| h.trim_matches(['[', ']']).to_ascii_lowercase()));
+        Self { on: enabled(config), trusted: Arc::new(config.http.trusted_proxies.clone()), app_host }
+    }
+
+    fn allows(&self, req: &Request) -> bool {
+        if !self.on {
+            return false;
+        }
+        let loopback = req.extensions().get::<ClientIp>().is_some_and(|ip| ip.0.to_canonical().is_loopback());
+        let peer = req.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip().to_canonical());
+        let Some(peer) = peer else {
+            return false;
+        };
+        let forwarded = FORWARDING.iter().any(|name| req.headers().contains_key(*name));
+        let through_trusted = self.trusted.iter().any(|net| net.contains(&peer));
+        loopback && (!forwarded || through_trusted) && self.local_host(req)
+    }
+
+    /// The host the client asked for (`Host`, or the URI's authority) is a
+    /// loopback name or address, or `app.url`'s host.
+    fn local_host(&self, req: &Request) -> bool {
+        let host = req
+            .headers()
+            .get(header::HOST)
+            .and_then(|h| h.to_str().ok())
+            .or_else(|| req.uri().authority().map(|a| a.as_str()));
+        let Some(host) = host.and_then(|h| h.parse::<axum::http::uri::Authority>().ok()) else {
+            return false;
+        };
+        let name = host.host().trim_matches(['[', ']']).to_ascii_lowercase();
+        name == "localhost"
+            || name.ends_with(".localhost")
+            || name.parse::<IpAddr>().is_ok_and(|ip| ip.to_canonical().is_loopback())
+            || self.app_host.as_deref() == Some(name.as_str())
+    }
+}
+
+/// Backtraces are captured once any debug router was built in this process
+/// (a cost, never an output: only a debug router renders them).
+static CAPTURE: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn capturing() -> bool {
+    CAPTURE.load(Ordering::Relaxed)
+}
+
+/// Turns capture on and installs the panic hook (once per process).
+pub(crate) fn enable() {
+    CAPTURE.store(true, Ordering::Relaxed);
+    install_panic_hook();
+}
+
+/// What went wrong, for the debug page.
+#[derive(Clone)]
+pub(crate) struct Report(Arc<Details>);
+
+pub(crate) struct Details {
+    pub(crate) panic: bool,
+    pub(crate) type_name: String,
+    pub(crate) message: String,
+    /// Where it was made (`file`, `line`), as recorded.
+    pub(crate) location: Option<(String, u32)>,
+    pub(crate) causes: Vec<String>,
+    pub(crate) trace: Option<Arc<backtrace::Backtrace>>,
+}
+
+impl Report {
+    pub(crate) fn error(error: InternalError) -> Self {
+        let location = error.location();
+        Self(Arc::new(Details {
+            panic: false,
+            type_name: error.type_name().to_owned(),
+            message: error.message().to_owned(),
+            location: Some((location.file().to_owned(), location.line())),
+            causes: error.causes().to_vec(),
+            trace: error.trace().cloned(),
+        }))
+    }
+
+    fn panic(message: String, captured: Option<Panicked>) -> Self {
+        let (location, trace) = captured.map_or((None, None), |p| (Some((p.file, p.line)), p.trace));
+        Self(Arc::new(Details {
+            panic: true,
+            type_name: "panic".to_owned(),
+            message,
+            location,
+            causes: Vec::new(),
+            trace,
+        }))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Panics
+
+struct Panicked {
+    file: String,
+    line: u32,
+    message: Option<String>,
+    trace: Option<Arc<backtrace::Backtrace>>,
+}
+
+thread_local! {
+    /// The latest panic on this thread, kept by the hook: catching a panic
+    /// hands over its payload, not its location.
+    static LATEST: RefCell<Option<Panicked>> = const { RefCell::new(None) };
+}
+
+fn install_panic_hook() {
+    static INSTALLED: Once = Once::new();
+    INSTALLED.call_once(|| {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            if capturing()
+                && let Some(location) = info.location()
+            {
+                let panicked = Panicked {
+                    file: location.file().to_owned(),
+                    line: location.line(),
+                    message: info.payload_as_str().map(str::to_owned),
+                    trace: Some(Arc::new(backtrace::Backtrace::new_unresolved())),
+                };
+                LATEST.with(|latest| *latest.borrow_mut() = Some(panicked));
+            }
+            previous(info);
+        }));
+    });
+}
+
+fn payload_message(payload: &(dyn std::any::Any + Send)) -> Option<&str> {
+    payload.downcast_ref::<&str>().copied().or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+}
+
+/// The 500 of a caught panic. While capturing, the panic's message and the
+/// location the hook saw on this thread are attached for the debug page
+/// (only when the hook's message is this payload's: a stale capture from
+/// another panic, or a panic caught on another thread, is not used).
+pub(crate) fn panic_response(payload: Box<dyn std::any::Any + Send>) -> Response {
+    let mut response = AppError::Internal(InternalError::new("handler panicked")).into_response();
+    response.extensions_mut().remove::<Report>();
+    if capturing() {
+        let message = payload_message(payload.as_ref()).map(str::to_owned);
+        let captured = LATEST.with(|latest| latest.borrow_mut().take()).filter(|p| p.message == message);
+        let message = message.unwrap_or_else(|| "(a panic without a message)".to_owned());
+        response.extensions_mut().insert(Report::panic(message, captured));
+    }
+    response
+}
+
+// ---------------------------------------------------------------------------
+// Middleware
+
+/// The matched route, copied from inside the router (outer layers run before
+/// routing and do not see it).
+#[derive(Clone)]
+struct Route(String);
+
+pub(crate) async fn remember_route(State(on): State<bool>, req: Request, next: Next) -> Response {
+    if !on {
+        return next.run(req).await;
+    }
+    let route = req.extensions().get::<MatchedPath>().map(|p| Route(p.as_str().to_owned()));
+    let mut response = next.run(req).await;
+    if let Some(route) = route {
+        response.extensions_mut().insert(route);
+    }
+    response
+}
+
+/// Headers shown on the page: an allowlist, so credentials an application
+/// reads from its own headers are never shown.
+const SHOWN_HEADERS: [&str; 15] = [
+    "accept",
+    "accept-language",
+    "content-length",
+    "content-type",
+    "host",
+    "origin",
+    "user-agent",
+    "sec-fetch-dest",
+    "sec-fetch-mode",
+    "sec-fetch-site",
+    "sec-fetch-user",
+    "sec-ch-ua",
+    "sec-ch-ua-platform",
+    "x-requested-with",
+    "x-request-id",
+];
+
+/// What the page shows of the request.
+pub(crate) struct RequestFacts {
+    pub(crate) method: String,
+    pub(crate) url: String,
+    pub(crate) headers: Vec<(String, String)>,
+    pub(crate) route: Option<String>,
+    pub(crate) request_id: Option<String>,
+}
+
+/// Renders the report of a 5xx for a loopback client of a debug router.
+/// (Otherwise, or on a router built without the page, only the report is
+/// dropped.)
+pub(crate) async fn render(State(gate): State<Gate>, req: Request, next: Next) -> Response {
+    if !gate.allows(&req) {
+        let mut response = next.run(req).await;
+        response.extensions_mut().remove::<Report>();
+        return response;
+    }
+    let html = wants_html(req.headers());
+    let head = req.method() == Method::HEAD;
+    let mut facts = RequestFacts {
+        method: req.method().as_str().to_owned(),
+        url: shown_url(req.headers(), req.uri()),
+        headers: shown_headers(req.headers()),
+        route: None,
+        request_id: req.headers().get("x-request-id").and_then(|v| v.to_str().ok()).map(str::to_owned),
+    };
+    let mut response = next.run(req).await;
+    let Some(report) = response.extensions_mut().remove::<Report>() else {
+        return response;
+    };
+    if !response.status().is_server_error() {
+        return response;
+    }
+    facts.route = response.extensions().get::<Route>().map(|r| r.0.clone());
+    let status = response.status();
+    // File reads and symbol resolution block: off the async workers. A
+    // renderer that fails keeps the response it was given.
+    let rendered = tokio::task::spawn_blocking(move || {
+        std::panic::catch_unwind(|| {
+            let found = source::locate(&report.0);
+            if html {
+                Rendered::Html(page::render(&report.0, &found, status, &facts))
+            } else {
+                Rendered::Json(json(&report.0, &found))
+            }
+        })
+        .ok()
+    })
+    .await
+    .ok()
+    .flatten();
+    let Some(rendered) = rendered else {
+        return response;
+    };
+    let (mut parts, _) = response.into_parts();
+    for name in [
+        header::CONTENT_LENGTH,
+        header::CONTENT_TYPE,
+        header::CONTENT_ENCODING,
+        header::ETAG,
+        header::LAST_MODIFIED,
+        header::CACHE_CONTROL,
+        header::CONTENT_SECURITY_POLICY,
+    ] {
+        parts.headers.remove(name);
+    }
+    parts.headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    parts.headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    let body = match rendered {
+        Rendered::Html(html) => {
+            parts.headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
+            if let Ok(csp) = HeaderValue::from_str(&page::content_security_policy()) {
+                parts.headers.insert(header::CONTENT_SECURITY_POLICY, csp);
+            }
+            html
+        }
+        Rendered::Json(json) => {
+            parts.headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+            json
+        }
+    };
+    if head {
+        return Response::from_parts(parts, Body::empty());
+    }
+    Response::from_parts(parts, Body::from(body))
+}
+
+enum Rendered {
+    Html(String),
+    Json(String),
+}
+
+#[derive(Serialize)]
+struct DebugBody<'a> {
+    message: &'static str,
+    code: &'static str,
+    debug: Debug<'a>,
+}
+
+#[derive(Serialize)]
+struct Debug<'a> {
+    #[serde(rename = "type")]
+    type_name: &'a str,
+    message: &'a str,
+    location: Option<String>,
+    causes: &'a [String],
+    panic: bool,
+}
+
+fn json(details: &Details, found: &source::Found) -> String {
+    let body = DebugBody {
+        message: "Server error.",
+        code: "internal_error",
+        debug: Debug {
+            type_name: shown_type(details),
+            message: &details.message,
+            location: found.location(),
+            causes: &details.causes,
+            panic: details.panic,
+        },
+    };
+    serde_json::to_string(&body).unwrap_or_default()
+}
+
+pub(crate) fn shown_type(details: &Details) -> &str {
+    if details.type_name.is_empty() { "rustcms::AppError::Internal" } else { &details.type_name }
+}
+
+/// A page for a browser navigation; JSON for fetch, XHR and API clients.
+/// `text/html` must be accepted (q > 0) at least as much as JSON.
+fn wants_html(headers: &HeaderMap) -> bool {
+    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    if header("sec-fetch-mode").is_some_and(|mode| mode != "navigate")
+        || header("x-requested-with").is_some_and(|v| v.eq_ignore_ascii_case("xmlhttprequest"))
+    {
+        return false;
+    }
+    let accept = headers.get_all(header::ACCEPT).iter().filter_map(|v| v.to_str().ok()).collect::<Vec<_>>().join(",");
+    let quality = |wanted: &str| {
+        accept
+            .split(',')
+            .filter_map(|item| {
+                let mut parts = item.split(';').map(str::trim);
+                let kind = parts.next()?;
+                if !kind.eq_ignore_ascii_case(wanted) {
+                    return None;
+                }
+                let q = parts
+                    .find_map(|p| p.strip_prefix("q=").or_else(|| p.strip_prefix("Q=")))
+                    .map_or(Some(1.0), |q| q.trim().parse::<f32>().ok())?;
+                Some(q)
+            })
+            .fold(None, |best: Option<f32>, q| Some(best.map_or(q, |b| b.max(q))))
+    };
+    let html = quality("text/html").unwrap_or(0.0);
+    html > 0.0 && html >= quality("application/json").unwrap_or(0.0)
+}
+
+fn shown_headers(headers: &HeaderMap) -> Vec<(String, String)> {
+    SHOWN_HEADERS
+        .iter()
+        .flat_map(|name| {
+            headers
+                .get_all(*name)
+                .iter()
+                .map(move |v| ((*name).to_owned(), String::from_utf8_lossy(v.as_bytes()).into_owned()))
+        })
+        .map(|(name, value)| (name, value.chars().take(1_000).collect()))
+        .collect()
+}
+
+/// The URL as requested, with every query value replaced by `…` (a token in a
+/// query string is not shown).
+fn shown_url(headers: &HeaderMap, uri: &axum::http::Uri) -> String {
+    let host =
+        headers.get(header::HOST).and_then(|h| h.to_str().ok()).map(|h| format!("http://{h}")).unwrap_or_default();
+    let mut url = format!("{host}{}", uri.path());
+    if let Some(query) = uri.query() {
+        let keys: Vec<String> = query
+            .split('&')
+            .filter(|pair| !pair.is_empty())
+            .map(|pair| match pair.split_once('=') {
+                Some((key, _)) => format!("{key}=…"),
+                None => pair.to_owned(),
+            })
+            .collect();
+        url.push('?');
+        url.push_str(&keys.join("&"));
+    }
+    url.chars().take(2_000).collect()
+}
+
+/// The status line of the page's header.
+pub(crate) fn reason(status: StatusCode) -> &'static str {
+    match status {
+        StatusCode::INTERNAL_SERVER_ERROR => "Server Error",
+        other => other.canonical_reason().unwrap_or("Error"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn accept(value: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::ACCEPT, value.parse().unwrap());
+        headers
+    }
+
+    #[test]
+    fn html_only_for_navigations_that_accept_it() {
+        assert!(wants_html(&accept("text/html,application/xhtml+xml,*/*;q=0.8")));
+        assert!(!wants_html(&accept("application/json")));
+        assert!(!wants_html(&accept("text/html;q=0, application/json")));
+        assert!(!wants_html(&accept("text/html;q=0.5, application/json")));
+        assert!(!wants_html(&accept("*/*")));
+        assert!(!wants_html(&HeaderMap::new()));
+        let mut fetch = accept("text/html");
+        fetch.insert("sec-fetch-mode", "cors".parse().unwrap());
+        assert!(!wants_html(&fetch));
+        let mut navigate = accept("text/html");
+        navigate.insert("sec-fetch-mode", "navigate".parse().unwrap());
+        assert!(wants_html(&navigate));
+        let mut xhr = accept("text/html");
+        xhr.insert("x-requested-with", "XMLHttpRequest".parse().unwrap());
+        assert!(!wants_html(&xhr));
+    }
+
+    #[test]
+    fn query_values_are_hidden() {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::HOST, "localhost:8000".parse().unwrap());
+        let uri: axum::http::Uri = "/posts?token=secret&page=2&flag".parse().unwrap();
+        assert_eq!(shown_url(&headers, &uri), "http://localhost:8000/posts?token=…&page=…&flag");
+    }
+
+    #[test]
+    fn only_listed_headers_are_shown() {
+        let mut headers = accept("text/html");
+        headers.insert(header::COOKIE, "session=secret".parse().unwrap());
+        headers.insert(header::AUTHORIZATION, "Bearer secret".parse().unwrap());
+        headers.insert("x-api-key", "secret".parse().unwrap());
+        headers.insert(header::REFERER, "http://x/?token=secret".parse().unwrap());
+        let shown = shown_headers(&headers);
+        assert_eq!(shown, vec![("accept".to_owned(), "text/html".to_owned())]);
+    }
+}

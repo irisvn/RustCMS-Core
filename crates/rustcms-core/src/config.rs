@@ -67,8 +67,9 @@ pub struct AppConfig {
     pub name: String,
     /// Environment.
     pub env: Environment,
-    /// For the application's own use (`APP_DEBUG`); the framework does not
-    /// change behaviour on it, and error responses never carry internal details.
+    /// `APP_DEBUG`. With `env = local` it turns on the debug page (a 500 seen
+    /// from a loopback client shows its details, ADR 0048); in any other
+    /// environment the framework ignores it. Also for the application's own use.
     pub debug: bool,
     /// Public URL, also the default trusted origin for the admin panel.
     pub url: String,

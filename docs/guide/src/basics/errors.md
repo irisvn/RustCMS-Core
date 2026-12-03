@@ -74,13 +74,15 @@ A 409:
 | `PayloadTooLarge` | 413 | `payload_too_large` | `Payload too large.` |
 | `Validation(errors)` | 422 | `validation_failed` | `The given data was invalid.` |
 | `TooManyRequests { retry_after }` | 429 | `too_many_requests` (+ `Retry-After` header, seconds) | `Too many attempts. Please try again later.` |
-| `Internal(detail)` | 500 | `internal_error` | `Server error.`; the detail is logged, never returned |
+| `Internal(detail)` | 500 | `internal_error` | `Server error.`; the detail is logged, returned only by the [debug page](#the-debug-page) |
 
 Helpers:
 
 | Method | Does |
 |---|---|
-| `AppError::internal(err)` | wraps anything that implements `Display` as `Internal` (logged, 500) |
+| `AppError::internal(err)` | wraps anything that implements `Display` as `Internal` (logged, 500), recording the error's type and where it was called |
+| `AppError::internal_error(err)` | the same for a `std::error::Error`, also keeping its `source()` chain as causes |
+| `AppError::Internal("…".into())` | a message only (an `InternalError` from a `&str` or `String`) |
 | `error.status()` | the HTTP status |
 | `error.code()` | the stable code |
 | `ValidationErrors` → `AppError` | `From`, so `Err(errors.into())` or `errors.into_result()?` |
@@ -117,7 +119,7 @@ return Err(AppError::Conflict {
   handler wrote before the failing statement. In custom handlers, use a
   transaction or idempotency to make retrying the whole request safe.
 - Anything else becomes a 500 `internal_error`; the database message is
-  logged, never returned.
+  logged, and returned only by the [debug page](#the-debug-page).
 
 A missing row is not an error for SeaORM (`one()` returns `None`): turn it into
 `AppError::NotFound` yourself, as in the quick start.
@@ -157,11 +159,85 @@ will cut the request off, and finish optional work before it.
 A panic in a handler (or in a guard or middleware) answers the standard 500
 (`{"message": "Server error.", "code": "internal_error"}`), logged as
 `internal error: handler panicked` in the request's span (the panic's message
-is not logged there nor sent; Rust's panic hook prints it to stderr, and the
-request's trace records the 500); the connection stays usable. A
+is not logged there nor sent, except by the [debug page](#the-debug-page);
+Rust's panic hook prints it to stderr, and the request's trace records the
+500); the connection stays usable. A
 stream that has already answered (server-sent events) cannot become a 500: the
 panic ends that stream. Prefer returning `AppError::internal`: a panic says
 nothing to the caller and can leave shared state half-updated.
+
+## The debug page
+
+While you develop, a 500 can say what failed and where, without opening the
+logs. With `APP_DEBUG=true` **and** `APP_ENV=local` (a new `.env` has both),
+a request from the same machine that ends in `AppError::Internal` or a panic
+gets:
+
+- in a browser (a page navigation): a page with the error's type, its
+  message, where it happened with the source lines around it (the line
+  marked), the causes, and the request: method, URL, a few headers, the
+  matched route, the request id;
+- from `fetch`, the admin panel or an API client: the usual JSON with a
+  `debug` object. The panel shows it after the error's message.
+
+![The debug page: the error's type, message and location, the source around the failing line, then the causes and the request](/img/basics/debug-page.webp)
+*A handler whose `?` failed on a database error (rendered by `debug_page.rs` in rustcms-testing).*
+
+```json
+{
+  "message": "Server error.",
+  "code": "internal_error",
+  "debug": {
+    "type": "sea_orm::error::DbErr",
+    "message": "Query Error: no such table: posts",
+    "location": "src/http/posts.rs:42",
+    "causes": ["no such table: posts"],
+    "panic": false
+  }
+}
+```
+
+**Where it happened.** `?` and `AppError::internal(e)` record their own line.
+A function path such as `.map_err(AppError::internal)` cannot (Rust records
+the standard library's line), so the page also keeps a backtrace and shows
+the first frame in your project's files. Backtraces need line tables: the
+default `cargo run` profile has them; with `CARGO_PROFILE_DEV_DEBUG=0` only
+`?` and closures keep a location. A panic shows the panic's own line.
+
+**What it hides.** Headers are shown from a short list (`accept`, `host`,
+`user-agent`, `content-type`, `sec-fetch-*`, `x-request-id`, …): never
+cookies, `authorization`, CSRF tokens or your own API key headers. Query
+values are replaced by `…`. The request body is never shown. The page has no
+script, its own strict `Content-Security-Policy` and `Cache-Control:
+no-store`. Messages, causes and source lines can still quote data: it is a
+tool for your machine.
+
+**From the same machine** means: the client's address is a loopback address
+(after [trusted proxies](../security/production.md)), the request names a
+local host (`localhost`, `*.localhost`, `127.0.0.1`, `[::1]`, or the host of
+`APP_URL`), and it carries no proxy header (`X-Forwarded-For`, `Forwarded`,
+`X-Real-IP`, …) unless it came through a trusted proxy. So a tunnel that
+shares your local server (ngrok, cloudflared) and a web page that rebinds its
+own name to `127.0.0.1` get the usual answer.
+
+**When it is off** (any other environment, `APP_DEBUG=false`, a client that
+is not on the same machine, or no client address known), every answer is the
+one described above, byte for byte. With `APP_DEBUG=true` and
+`APP_ENV=production`, `serve` logs a warning and the page stays off.
+
+It covers `AppError::Internal` and caught panics: the 408 of a request
+timeout, the 503 of `/health`, responses your code builds by hand and errors
+after a stream has started are not diagnosed.
+
+To hide secrets a message may quote before it is logged or shown, rewrite the
+message and every cause with `InternalError::redact`:
+
+```rust
+.map_err(|err| match err {
+    AppError::Internal(detail) => AppError::Internal(detail.redact(|text| *text = text.replace(&token, "***"))),
+    other => other,
+})
+```
 
 ## Security
 

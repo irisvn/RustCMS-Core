@@ -103,6 +103,12 @@ These are enforced by RustCMS where it can; never work around them.
    `rustcms_testing::create_table`. {{ docs }}basics/testing.html
 10. **New dependencies** (crates and npm packages) must be at least two weeks
     old; an exception (a security fix, say) needs the project owner's approval.
+11. **Internal details stay internal.** Wrap unexpected failures with `?` or
+    `AppError::internal(e)` (logged, a fixed "Server error."), never in
+    `BadRequest` or `Conflict` messages, which clients see. Their details are
+    shown only by the local debug page (`APP_DEBUG=true`, `APP_ENV=local`, a
+    client on the same machine); keep `APP_DEBUG=false` in production.
+    {{ docs }}basics/errors.html#the-debug-page
 
 ### Before you finish
 

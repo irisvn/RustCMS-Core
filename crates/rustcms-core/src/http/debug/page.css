@@ -1,0 +1,48 @@
+*,*::before,*::after{box-sizing:border-box}
+:root{--bg:#fafafa;--fg:#171717;--muted:#737373;--soft:#a3a3a3;--line:#d4d4d4;--panel:#fff;--code:#f5f5f5;--even:#fff;--mark:#fecdd3;--red:#e11d48;--chip:#0000000d;--border:#e5e5e5;--k:#cf222e;--s:#0a3069;--c:#6e7781;--m:#8250df;--t:#953800;--n:#0550ae;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#171717;--fg:#fafafa;--muted:#a3a3a3;--soft:#737373;--line:#ffffff17;--panel:#ffffff08;--code:#171717;--even:#ffffff05;--mark:#881337;--chip:#ffffff1a;--border:#ffffff1a;--k:#ff7b72;--s:#a5d6ff;--c:#8b949e;--m:#d2a8ff;--t:#ffa657;--n:#79c0ff}}
+html,body{margin:0;background:var(--bg);color:var(--fg)}
+body{font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.wrap{max-width:80rem;margin:0 auto;border-left:1px dashed var(--line);border-right:1px dashed var(--line)}
+.rule{border-top:1px dashed var(--line)}
+.bar{display:flex;align-items:center;gap:.5rem;height:56px;padding:0 1.5rem;font-size:.875rem;font-weight:500}
+.icon{display:flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:6px;background:var(--red);color:#fff;font:700 12px/1 ui-sans-serif,system-ui,sans-serif}
+.pad{padding:3.5rem}
+header{padding:4rem 3.5rem 0}
+h1{margin:0 0 1.25rem;font-size:1.875rem;font-weight:600;overflow-wrap:anywhere}
+h2{margin:0 0 .75rem;font-size:1.125rem;font-weight:600}
+.where{margin:0 0 1.25rem;font-size:.75rem;color:var(--muted);overflow-wrap:anywhere}
+.message{margin:0 0 2rem;font-size:1.25rem;font-weight:300;overflow-wrap:anywhere;white-space:pre-wrap}
+.badges{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:4rem}
+.badge-box{display:flex;align-items:center;gap:.375rem;height:1.5rem;padding:0 .375rem;border:1px solid var(--border);border-radius:.375rem;background:var(--panel);font-size:13px}
+.badge-box span:first-child{color:var(--soft)}
+.request{position:relative;top:1.25rem;display:flex;align-items:center;gap:.75rem;min-height:2.5rem;padding:.375rem .5rem;border:1px solid var(--border);border-radius:.5rem;background:var(--panel);box-shadow:0 1px 2px #0000000d}
+.request>:last-child{min-width:0;overflow-wrap:anywhere;font-size:.875rem;font-weight:300}
+.chip{display:inline-flex;flex-shrink:0;align-items:center;height:1.5rem;padding:0 .375rem;border-radius:.375rem;font-size:.75rem;background:var(--chip)}
+.chip.status{background:var(--red);color:#fff}
+.stack{display:flex;flex-direction:column;gap:2rem}
+details{border:1px solid var(--border);border-radius:.5rem;overflow:hidden;background:var(--panel)}
+summary{display:flex;align-items:center;gap:.75rem;min-height:2.75rem;padding:.75rem 1rem;font-size:.75rem;cursor:pointer;list-style:none;overflow-wrap:anywhere}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"−";margin-left:auto}
+details:not([open]) summary::after{content:"+"}
+.dot{width:.5rem;height:.5rem;flex-shrink:0;border-radius:50%;background:var(--red)}
+.code{overflow-x:auto;border-top:1px solid var(--border);background:var(--code);font-size:.875rem}
+.code pre{min-width:max-content;margin:0;font:inherit}
+.ln{display:block;min-height:1.75rem;padding:.25rem 1rem;line-height:1.25rem;white-space:pre}
+.ln:nth-child(even){background:var(--even)}
+.ln.at{background:var(--mark)}
+.no{display:inline-block;width:3rem;margin-right:1.5rem;color:var(--muted);user-select:none}
+.ln.at .no{color:inherit}
+.k{color:var(--k)}.s{color:var(--s)}.c{color:var(--c);font-style:italic}.m{color:var(--m)}.t{color:var(--t)}.n{color:var(--n)}
+.none{margin:0;padding:1rem;font-size:.875rem;color:var(--muted)}
+ol{margin:0;padding-left:1.5rem;font-size:.875rem;overflow-wrap:anywhere}
+ol li{padding:.25rem 0}
+dl{margin:0}
+.row{display:flex;align-items:baseline;gap:.5rem;min-height:2.5rem;padding:.5rem 0;font-size:.875rem}
+.row dt{flex-shrink:0;color:var(--muted);text-transform:uppercase}
+.row .fill{flex-grow:1;min-width:1.5rem;height:.75rem;border-bottom:2px dotted var(--line)}
+.row dd{min-width:0;max-width:70%;margin:0;overflow-wrap:anywhere}
+.sections{display:flex;flex-direction:column;gap:3rem}
+@media (max-width:600px){.pad{padding:1rem}header{padding:2rem 1rem 0}.badges{margin-bottom:2rem}.no{width:2rem;margin-right:.75rem}.row{flex-wrap:wrap}.row dd{width:100%;max-width:100%}}

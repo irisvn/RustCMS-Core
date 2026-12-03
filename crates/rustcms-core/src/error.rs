@@ -1,6 +1,8 @@
 //! Application error type and its Laravel-compatible JSON rendering.
 
 use std::collections::BTreeMap;
+use std::panic::Location;
+use std::sync::Arc;
 
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -114,15 +116,27 @@ pub enum AppError {
     /// 422: input rejected.
     #[error("validation failed")]
     Validation(ValidationErrors),
-    /// 500: anything unexpected. The message is logged only.
+    /// 500: anything unexpected. The message is logged only (and shown by the
+    /// local debug page, see [`InternalError`]).
     #[error("internal error: {0}")]
-    Internal(String),
+    Internal(InternalError),
 }
 
 impl AppError {
-    /// Wraps any displayable error as an internal error.
-    pub fn internal(err: impl std::fmt::Display) -> Self {
-        Self::Internal(err.to_string())
+    /// Wraps any displayable error as an internal error, recording where it
+    /// was called (write `.map_err(|e| AppError::internal(e))` or use `?` to
+    /// record your own line: a function path records the standard library's).
+    #[track_caller]
+    pub fn internal<E: std::fmt::Display>(err: E) -> Self {
+        Self::Internal(InternalError::with_type(err.to_string(), std::any::type_name::<E>(), Vec::new()))
+    }
+
+    /// Like [`internal`](Self::internal), also recording the error's
+    /// [`source`](std::error::Error::source) chain as its causes.
+    #[track_caller]
+    pub fn internal_error<E: std::error::Error>(err: E) -> Self {
+        let causes = causes(err.source());
+        Self::Internal(InternalError::with_type(err.to_string(), std::any::type_name::<E>(), causes))
     }
 
     /// HTTP status for this error.
@@ -169,6 +183,7 @@ impl From<sea_orm::DbErr> for AppError {
     /// Lock waits that timed out, a busy SQLite database, deadlocks and
     /// serialization failures roll the write back: 409 `write_conflict` (nothing
     /// applied, retryable). Anything else is an internal error.
+    #[track_caller]
     fn from(err: sea_orm::DbErr) -> Self {
         if retryable(&err) {
             return Self::Conflict {
@@ -177,7 +192,136 @@ impl From<sea_orm::DbErr> for AppError {
                 message: "Another change to the same data is in progress. Nothing was saved; try again.",
             };
         }
-        Self::internal(err)
+        Self::internal_error(err)
+    }
+}
+
+/// At most this many causes are kept, each at most [`MAX_TEXT`] characters.
+const MAX_CAUSES: usize = 10;
+/// Longest message or cause kept (characters).
+const MAX_TEXT: usize = 4_000;
+
+fn bounded(mut text: String) -> String {
+    if let Some((cut, _)) = text.char_indices().nth(MAX_TEXT) {
+        text.truncate(cut);
+        text.push('…');
+    }
+    text
+}
+
+fn causes(mut source: Option<&(dyn std::error::Error + 'static)>) -> Vec<String> {
+    let mut causes = Vec::new();
+    while let Some(err) = source {
+        if causes.len() == MAX_CAUSES {
+            break;
+        }
+        causes.push(bounded(err.to_string()));
+        source = err.source();
+    }
+    causes
+}
+
+/// The details of an [`AppError::Internal`]: its message, the Rust type it
+/// came from, where it was made, its causes and (while the local debug page
+/// is on) a backtrace.
+///
+/// None of it is sent to clients, except by the debug page (`APP_DEBUG=true`,
+/// `APP_ENV=local`, a loopback client: see the errors guide). Logs carry the
+/// message and the location.
+#[derive(Clone)]
+pub struct InternalError {
+    message: String,
+    type_name: &'static str,
+    location: &'static Location<'static>,
+    causes: Vec<String>,
+    trace: Option<Arc<backtrace::Backtrace>>,
+}
+
+impl InternalError {
+    /// An internal error with `message`, made here.
+    #[track_caller]
+    pub fn new(message: impl Into<String>) -> Self {
+        Self::with_type(message.into(), "", Vec::new())
+    }
+
+    #[track_caller]
+    fn with_type(message: String, type_name: &'static str, causes: Vec<String>) -> Self {
+        // A bare message is not a type worth naming.
+        let type_name = match type_name {
+            "&str" | "alloc::string::String" | "&alloc::string::String" => "",
+            name => name,
+        };
+        Self {
+            message: bounded(message),
+            type_name,
+            location: Location::caller(),
+            causes,
+            trace: crate::http::debug::capturing().then(|| Arc::new(backtrace::Backtrace::new_unresolved())),
+        }
+    }
+
+    /// The message (logged, never sent outside the debug page).
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
+    /// The Rust type of the wrapped error (`sea_orm::error::DbErr`), empty
+    /// when it was only a message.
+    pub fn type_name(&self) -> &'static str {
+        self.type_name
+    }
+
+    /// Where it was made: the `?`, or the call to [`AppError::internal`].
+    pub fn location(&self) -> &'static Location<'static> {
+        self.location
+    }
+
+    /// The messages of the error's sources, outermost first.
+    pub fn causes(&self) -> &[String] {
+        &self.causes
+    }
+
+    /// Rewrites the message and every cause with `clean` (remove secrets a
+    /// message may quote before it is logged or shown on the debug page).
+    pub fn redact(mut self, clean: impl Fn(&mut String)) -> Self {
+        clean(&mut self.message);
+        self.causes.iter_mut().for_each(&clean);
+        self
+    }
+
+    pub(crate) fn trace(&self) -> Option<&Arc<backtrace::Backtrace>> {
+        self.trace.as_ref()
+    }
+}
+
+impl std::fmt::Display for InternalError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::fmt::Debug for InternalError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InternalError")
+            .field("message", &self.message)
+            .field("type_name", &self.type_name)
+            .field("location", &format_args!("{}", self.location))
+            .field("causes", &self.causes)
+            .finish_non_exhaustive()
+    }
+}
+
+impl From<String> for InternalError {
+    #[track_caller]
+    fn from(message: String) -> Self {
+        Self::new(message)
+    }
+}
+
+impl From<&str> for InternalError {
+    #[track_caller]
+    fn from(message: &str) -> Self {
+        Self::new(message)
     }
 }
 
@@ -248,7 +392,7 @@ impl IntoResponse for AppError {
             Self::BadRequest(detail) => detail.as_str(),
             Self::MethodNotAllowed => "Method not allowed.",
             Self::Internal(detail) => {
-                tracing::error!(%detail, "internal error");
+                tracing::error!(detail = %detail.message, location = %detail.location, "internal error");
                 "Server error."
             }
             Self::Unauthenticated => "Unauthenticated.",
@@ -275,9 +419,69 @@ impl IntoResponse for AppError {
         let (issues, form_issues) = issues.map_or((None, None), |(i, f)| (Some(i), Some(f)));
         let body = ErrorBody { message, code: self.code(), reason, errors, form_errors, issues, form_issues };
         let mut response = (self.status(), axum::Json(body)).into_response();
-        if let Self::TooManyRequests { retry_after } = self {
-            response.headers_mut().insert(axum::http::header::RETRY_AFTER, retry_after.into());
+        match self {
+            Self::TooManyRequests { retry_after } => {
+                response.headers_mut().insert(axum::http::header::RETRY_AFTER, retry_after.into());
+            }
+            // For the debug page's middleware only: extensions never reach the wire.
+            Self::Internal(detail) => {
+                response.extensions_mut().insert(crate::http::debug::Report::error(detail));
+            }
+            _ => {}
         }
         response
+    }
+}
+
+#[cfg(test)]
+mod internal_tests {
+    use super::*;
+
+    fn question_mark() -> AppResult<()> {
+        Err(sea_orm::DbErr::Custom("boom".into()))?;
+        Ok(())
+    }
+
+    #[test]
+    fn records_where_it_was_made() {
+        let AppError::Internal(err) = question_mark().unwrap_err() else { panic!("internal") };
+        assert_eq!(err.location().file(), file!());
+        assert_eq!(err.location().line(), line!() - 8, "the `?`");
+        assert_eq!(err.type_name(), "sea_orm::error::DbErr");
+        let AppError::Internal(err) = "5x".parse::<u8>().map_err(|e| AppError::internal(e)).unwrap_err() else {
+            panic!("internal")
+        };
+        assert_eq!(err.location().line(), line!() - 3);
+        assert_eq!(err.type_name(), "core::num::error::ParseIntError");
+        assert_eq!(InternalError::from("plain").type_name(), "");
+    }
+
+    #[test]
+    fn causes_are_kept_and_redacted() {
+        let io = std::io::Error::other(sea_orm::DbErr::Custom("token=secret".into()));
+        #[derive(Debug)]
+        struct Outer(std::io::Error);
+        impl std::fmt::Display for Outer {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("outer secret")
+            }
+        }
+        impl std::error::Error for Outer {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                Some(&self.0)
+            }
+        }
+        let AppError::Internal(err) = AppError::internal_error(Outer(io)) else { panic!("internal") };
+        // `io::Error` shows its inner error as its own message: one cause.
+        assert_eq!(err.causes(), ["Custom Error: token=secret"], "{err:?}");
+        let err = err.redact(|text| *text = text.replace("secret", "***"));
+        assert_eq!(err.message(), "outer ***");
+        assert!(err.causes().iter().all(|c| !c.contains("secret")), "{err:?}");
+    }
+
+    #[test]
+    fn long_messages_are_bounded() {
+        let err = InternalError::new("x".repeat(MAX_TEXT + 10));
+        assert_eq!(err.message().chars().count(), MAX_TEXT + 1);
     }
 }

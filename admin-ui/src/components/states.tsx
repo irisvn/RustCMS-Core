@@ -40,7 +40,18 @@ export function ErrorState({ error }: { error: unknown }) {
     return <Centered icon={<FileQuestion className="size-8 text-muted-foreground" />} title={t("state.notFound")}>{t("state.notFoundText")}</Centered>;
   }
   const message = error instanceof Error ? error.message : t("state.errorText");
-  return <Centered icon={<TriangleAlert className="size-8 text-warning" />} title={t("state.error")}>{message}</Centered>;
+  const causes = error instanceof ApiError ? (error.body.debug?.causes ?? []) : [];
+  return (
+    <Centered icon={<TriangleAlert className="size-8 text-warning" />} title={t("state.error")}>
+      {message}
+      {causes.length > 0 && (
+        <span className="mt-2 block font-mono text-xs">
+          {t("state.debugCauses")}
+          {causes.map((cause, index) => <span key={index} className="block">{cause}</span>)}
+        </span>
+      )}
+    </Centered>
+  );
 }
 
 export function NotFoundPage() {

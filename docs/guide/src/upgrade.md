@@ -29,6 +29,27 @@
    To upgrade to another version than the command's, install that command
    first (`rustcms self-update --version vX.Y.Z`).
 
+## From 0.16.0 to 0.17.0
+
+No migration. One change to the API: `AppError::Internal` holds an
+`InternalError` (the message, the error's type, where it was made, its causes)
+instead of a `String`:
+
+| 0.16 | 0.17 |
+|---|---|
+| `AppError::Internal(message)` | `AppError::Internal(message.into())` (from a `String` or `&str`) |
+| `AppError::Internal(message) => …message…` | `AppError::Internal(detail) => …detail.message()…` |
+| rewriting the message to hide a secret | `AppError::Internal(detail.redact(\|text\| …))` (also cleans the causes) |
+
+`AppError::Internal(_)` patterns and `AppError::internal(err)` are unchanged.
+
+With `APP_DEBUG=true` and `APP_ENV=local` (a new application's `.env`), a 500
+seen from the same machine now shows its details: the
+[debug page](basics/errors.md#the-debug-page). Production is unchanged; check
+that it does not run with `APP_ENV=local`. Run `rustcms agents` to refresh the
+kit (a rule on internal errors). The SDK's `VERSION` is 0.17.0 and its `ui`
+stays 6. **Rollback:** install 0.16.0 again and undo the `Internal` changes.
+
 ## From 0.15.0 to 0.16.0
 
 No migration of the framework and no change to the API: `rustcms upgrade`,

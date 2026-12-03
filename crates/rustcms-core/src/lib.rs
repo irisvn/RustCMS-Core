@@ -31,7 +31,7 @@ pub mod template;
 pub use app::{App, AppBuilder, AppCommand, AppState, Inject, RouteInfo, ServiceProvider};
 pub use config::{AppMode, Config, Environment};
 pub use console::Console;
-pub use error::{AppError, AppResult, ValidationErrors};
+pub use error::{AppError, AppResult, InternalError, ValidationErrors};
 pub use http::{ApiPage, ClientIp, Json, Pagination, Validate, Validated};
 pub use key::AppKey;
 pub use principal::{Credential, Principal};
