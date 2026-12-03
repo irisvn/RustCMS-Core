@@ -15,7 +15,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, posix, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { dedent, findRegion, lines, parseImport } from './snippets.mjs'
+import { dedent, findRegion, parse } from './snippets.mjs'
 
 const here = new URL('..', import.meta.url).pathname
 const root = resolve(process.argv[2] ?? join(here, 'src'))
@@ -145,6 +145,23 @@ function parseLink(text, i) {
   return { label, before, dest, angle, after: text.slice(afterStart, k), end: k + 1 }
 }
 
+// The `href`/`src` of an HTML tag rewritten, the attributes read one after
+// the other so a value's text (`alt="… src=…"`) is never taken for one.
+function rewriteTag(tag, fix) {
+  const name = /^<[A-Za-z][\w-]*/.exec(tag)[0]
+  const attr = /([ \t\n]+)([^\s"'>\/=]+)(?:([ \t\n]*=[ \t\n]*)(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/y
+  let out = name
+  let at = (attr.lastIndex = name.length)
+  let m
+  while ((m = attr.exec(tag))) {
+    const [all, space, key, , d1, d2, d3] = m
+    const value = d1 ?? d2 ?? d3
+    out += /^(href|src)$/i.test(key) && value !== undefined ? `${space}${key}="${fix(value)}"` : all
+    at = attr.lastIndex
+  }
+  return out + tag.slice(at)
+}
+
 // Link and image destinations, reference definitions and HTML `href`/`src`
 // of a run of prose rewritten by `fix`; code spans kept as they are.
 export function rewriteProse(text, fix) {
@@ -173,8 +190,7 @@ export function rewriteProse(text, fix) {
     if (c === '<') {
       const tag = /^<(?:a|img|source)\b[^>]*>/i.exec(text.slice(i))
       if (tag) {
-        result += tag[0].replace(/(\s)(href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi,
-          (_, sp, attr, d1, d2, d3) => `${sp}${attr}="${fix(d1 ?? d2 ?? d3)}"`)
+        result += rewriteTag(tag[0], fix)
         i += tag[0].length
         continue
       }
@@ -207,15 +223,14 @@ export function convert(page, text) {
     if (prose.length) output.push(rewriteProse(prose.join('\n'), (t) => absolute(page, t)))
     prose = []
   }
-  const walk = lines()
-  for (const line of body.split('\n')) {
-    const { code } = walk(line)
-    if (code) {
+  const { code, imports } = parse(body, file, root)
+  for (const [n, line] of body.split('\n').entries()) {
+    if (code.has(n)) {
       flush()
       output.push(line)
       continue
     }
-    const imp = parseImport(line, file, root)
+    const imp = imports.get(n)
     if (imp) {
       flush()
       if (!imp.region || !existsSync(imp.file) || !statSync(imp.file).isFile())
@@ -223,10 +238,12 @@ export function convert(page, text) {
       const code = findRegion(readFileSync(imp.file, 'utf8').replace(/\r\n/g, '\n').split('\n'), imp.region)
       if (!code) throw new Error(`${page}.md: no region ${imp.region} in ${imp.raw}`)
       const lang = imp.lang ?? LANG[extname(imp.file).slice(1)] ?? ''
-      // Inside a list item the block keeps the item's indentation.
+      // Inside a list item or a quote the block keeps what precedes `<<<`.
       const fence = code.some((l) => l.includes('```')) ? '````' : '```'
-      output.push(imp.indent + fence + lang + (imp.label ? ` [${imp.label}]` : ''),
-        ...dedent(code).map((l) => (l ? imp.indent + l : l)), imp.indent + fence)
+      const lead = imp.prefix
+      const blank = lead.replace(/[ \t]+$/, '')
+      output.push(lead + fence + lang + (imp.label ? ` [${imp.label}]` : ''),
+        ...dedent(code).map((l) => (l ? lead + l : blank)), lead + fence)
       continue
     }
     prose.push(line.replace(/^(#{1,6} .*?)\s*\{#[^}]+\}\s*$/, '$1'))
@@ -238,28 +255,15 @@ export function convert(page, text) {
 // The first sentence of a page's first paragraph of prose, without Markdown
 // (the text of code spans kept as written).
 export function summary(markdown) {
-  const walk = lines()
-  const paragraphs = []
-  let current = []
-  for (const line of markdown.split('\n')) {
-    const { code } = walk(line)
-    if (code || !line.trim()) {
-      if (current.length) paragraphs.push(current.join(' '))
-      current = []
-      continue
-    }
-    current.push(line.trim())
-  }
-  if (current.length) paragraphs.push(current.join(' '))
-  const para = paragraphs.find((p) => !/^(#|:::|<|\||[-*+] |\d+[.)] |!\[|>)/.test(p))
-  if (!para) return ''
-  const spans = []
-  const plain = para
-    .replace(/(`+)([\s\S]*?)\1/g, (_, __, code) => `\u0000${spans.push(code.trim()) - 1}\u0000`)
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, '$2')
-    .replace(/(^|[\s(])[*_](?=\S)([^*_]*?\S)[*_](?=$|[\s).,;:!?])/g, '$1$2')
-    .replace(/\u0000(\d+)\u0000/g, (_, n) => spans[Number(n)])
+  const { tokens } = parse(markdown, join(root, 'page.md'), root)
+  // The first paragraph at the top level (not in a list, a quote or a table)
+  // that is text, not a container line, an image or HTML.
+  const inline = tokens.find((t, i) => t.type === 'inline' && t.level === 1 && tokens[i - 1].type === 'paragraph_open'
+    && !/^(:::|!\[|<)/.test(t.content))
+  if (!inline) return ''
+  const plain = inline.children
+    .map((c) => (c.type === 'text' || c.type === 'code_inline' ? c.content : /break$/.test(c.type) ? ' ' : ''))
+    .join('')
     .replace(/\s+/g, ' ')
     .trim()
   const sentence = /^(.+?[.!?])(\s|$)/.exec(plain)?.[1] ?? plain
