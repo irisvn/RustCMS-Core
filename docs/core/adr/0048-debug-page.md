@@ -16,31 +16,39 @@ so a forgotten value in production must stay harmless.
 
 1. **Gate.** The page exists only on a router built with `app.debug` and
    `app.env = local`, and only for a loopback client as resolved by
-   `ClientIp` (trusted proxies honoured; no socket peer means no page) that
-   names a local host (`localhost`, `*.localhost`, a loopback address, or
-   `app.url`'s host: against DNS rebinding) and carries no proxy header
-   unless its peer is a trusted proxy (a tunnel forwards the Internet from
-   127.0.0.1). With
+   `ClientIp` and socket peer (no peer means no page), that names a local
+   host (one `Host`, agreeing with the URI's authority, no user info, a
+   numeric port; `localhost`, `*.localhost`, a loopback address, or
+   `app.url`'s host: against DNS rebinding) and carries no proxy header at
+   all, even from a trusted proxy (a tunnel or local proxy forwards the
+   Internet from 127.0.0.1). With
    `debug` in `production`, `serve` logs a warning and ignores it. Remote
    debugging is not offered.
 2. **Capture.** `AppError::Internal` holds `InternalError` (message, type
    name, `#[track_caller]` location, causes, an unresolved backtrace while any
-   debug router exists in the process). A panic hook (installed once,
-   chaining) keeps the panic's location in a thread-local, used only when its
-   message is the caught payload's.
+   debug router exists in the process). The debug middleware gives each
+   request that may see the page a context; a layer inside the panic catcher
+   makes it current while the request's service is called and polled, and a
+   panic hook (installed once, chaining) writes the panic's location there.
+   The matched route is written there too, so both survive unwinding. Nothing
+   is cut before `redact`: the report bounds messages and causes.
 3. **Rendering.** `AppError::into_response` puts a `Report` in the response's
    extensions (never on the wire); the debug middleware (inside the timeout,
    outside the panic catcher) renders it as HTML for a navigation or JSON with
    `debug` otherwise, `Cache-Control: no-store`. The JSON is built from the
    report, never by parsing a body.
-4. **The page is its own document**, not a panel page: no script,
-   `default-src 'none'; style-src 'sha256-…'` (the hash of its constant
-   stylesheet). This is not an exception to ADR 0019: no panel or custom
+4. **The page is its own document**, not a panel page:
+   `default-src 'none'; style-src 'sha256-…'; script-src 'sha256-…'` (the
+   hashes of its constant stylesheet and script). The script only copies the
+   report ("Copy as Markdown", asked by the owner for pasting into an AI
+   assistant); the report is escaped text in a `<textarea>`, never script. This is not an exception to ADR 0019: no panel or custom
    HTML policy is loosened, and every piece of text is escaped.
 5. **What is shown.** Allowlisted headers, query values replaced by `…`, no
    body; source read only from regular `.rs` files under fixed canonical
-   roots (current directory, rustcms's workspace, Cargo's registry and git
-   checkouts), at most 1 MB; messages and causes bounded.
+   roots (the current directory when it is a Cargo project, never `/` or
+   `$HOME`; rustcms's workspace; Cargo's registry and git checkouts), the
+   resolved file a `.rs`, opened without following links or blocking
+   (`O_NOFOLLOW | O_NONBLOCK`), a regular file, at most 1 MB; messages and causes bounded.
    `InternalError::redact` cleans the message and the causes (settings hooks
    use it).
 

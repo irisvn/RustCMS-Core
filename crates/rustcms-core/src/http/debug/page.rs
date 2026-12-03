@@ -13,19 +13,26 @@ use super::source::Found;
 use super::{Details, RequestFacts};
 
 const STYLE: &str = include_str!("page.css");
+/// The "Copy as Markdown" button: constant, allowed by its hash; the report
+/// it copies is escaped text in a `<textarea>`, never script.
+const SCRIPT: &str = include_str!("page.js");
 
 /// Lines shown before and after the line of the error.
 const BEFORE: usize = 5;
 const AFTER: usize = 11;
 
-/// The page's own policy: nothing but its stylesheet (by hash).
+/// The page's own policy: nothing but its stylesheet and its script (by hash).
 pub(crate) fn content_security_policy() -> String {
-    static HASH: LazyLock<String> =
-        LazyLock::new(|| base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(STYLE.as_bytes())));
-    format!(
-        "default-src 'none'; style-src 'sha256-{}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-        *HASH
-    )
+    static POLICY: LazyLock<String> = LazyLock::new(|| {
+        let hash = |text: &str| base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(text.as_bytes()));
+        format!(
+            "default-src 'none'; style-src 'sha256-{}'; script-src 'sha256-{}'; base-uri 'none'; \
+form-action 'none'; frame-ancestors 'none'",
+            hash(STYLE),
+            hash(SCRIPT)
+        )
+    });
+    POLICY.clone()
 }
 
 pub(crate) fn escape(text: &str) -> String {
@@ -82,17 +89,62 @@ pub(crate) fn render(details: &Details, found: &Found, status: StatusCode, reque
 <section class=\"wrap bar\"><span class=\"icon\" aria-hidden=\"true\">!</span><span>{reason}</span></section>\
 <div class=\"rule\"></div>\
 <section class=\"wrap\"><header><h1>{type_name}</h1><p class=\"where mono\">{location}</p><p class=\"message\">{message}</p>\
-<div class=\"badges\"><div class=\"badge-box mono\"><span>RUSTCMS</span><span>{version}</span></div></div>\
+<div class=\"badges\"><div class=\"badge-box mono\"><span>RUSTCMS</span><span>{version}</span></div>\
+<button id=\"copy\" class=\"copy mono\" type=\"button\" hidden>Copy as Markdown</button></div>\
 <div class=\"request mono\"><span class=\"chip status\">{status}</span><span class=\"chip\">{method}</span><span>{url}</span></div>\
 </header></section>\
 {diagnostics}\
 <div class=\"rule\"></div><section class=\"wrap pad sections\">{context}</section><div class=\"rule\"></div>\
-</main></body></html>",
+</main><textarea id=\"report\" class=\"report\" readonly aria-label=\"The error as Markdown\">{report}</textarea>\
+<script>{SCRIPT}</script></body></html>",
+        report = escape(&markdown(details, found, status, request)),
         version = env!("CARGO_PKG_VERSION"),
         status = status.as_u16(),
         method = escape(&request.method),
         url = escape(&request.url),
     )
+}
+
+/// The error as Markdown, for an issue or an AI assistant: what the page
+/// shows, as text.
+pub(crate) fn markdown(details: &Details, found: &Found, status: StatusCode, request: &RequestFacts) -> String {
+    let mut out = format!("# {}\n\n{}\n\n", super::shown_type(details), details.message);
+    if let Some(location) = found.location() {
+        let _ = writeln!(out, "- {}: `{location}`", if found.title.is_empty() { "Location" } else { found.title });
+    }
+    let _ = writeln!(out, "- Request: `{} {}` → {}", request.method, request.url, status.as_u16());
+    if let Some(route) = &request.route {
+        let _ = writeln!(out, "- Route: `{route}`");
+    }
+    let _ = writeln!(out, "- RustCMS {}", env!("CARGO_PKG_VERSION"));
+    if let Some(source) = &found.source {
+        let line = found.line as usize;
+        let first = line.saturating_sub(BEFORE).max(1);
+        let excerpt: Vec<(usize, &str)> =
+            source.lines().enumerate().map(|(i, l)| (i + 1, l)).skip(first - 1).take(BEFORE + AFTER + 1).collect();
+        // A fence longer than any run of backticks in the excerpt.
+        let longest =
+            excerpt.iter().map(|(_, l)| l.split(|c| c != '`').map(str::len).max().unwrap_or(0)).max().unwrap_or(0);
+        let fence = "`".repeat(longest.max(2) + 1);
+        let _ = writeln!(out, "\n## Source (`{}`, line {line} marked `>`)\n\n{fence}rust", found.path);
+        for (number, text) in excerpt {
+            let _ = writeln!(out, "{}{number:>5} | {text}", if number == line { ">" } else { " " });
+        }
+        let _ = writeln!(out, "{fence}");
+    }
+    if !details.causes.is_empty() {
+        out.push_str("\n## Caused by\n\n");
+        for (index, cause) in details.causes.iter().enumerate() {
+            let _ = writeln!(out, "{}. {cause}", index + 1);
+        }
+    }
+    if !request.headers.is_empty() {
+        out.push_str("\n## Request headers\n\n");
+        for (name, value) in &request.headers {
+            let _ = writeln!(out, "- {name}: {value}");
+        }
+    }
+    out
 }
 
 fn source_panel(found: &Found) -> String {

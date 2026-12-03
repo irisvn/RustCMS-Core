@@ -3597,6 +3597,7 @@ dependencies = [
  "http-body-util",
  "ipnet",
  "lettre",
+ "libc",
  "minijinja",
  "object_store",
  "rand 0.10.3",

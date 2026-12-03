@@ -57,7 +57,10 @@ fn roots() -> Vec<Root> {
             roots.push(Root { path, registry });
         }
     };
-    add(std::env::current_dir().ok(), false);
+    add(
+        std::env::current_dir().ok().filter(|dir| project_dir(dir, std::env::var_os("HOME").map(PathBuf::from))),
+        false,
+    );
     // rustcms's own workspace, when it was built from a checkout (path or git dependency).
     add(Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")), false);
     add(cargo_home.as_ref().map(|home| home.join("registry/src")), true);
@@ -65,13 +68,19 @@ fn roots() -> Vec<Root> {
     roots
 }
 
+/// The current directory is a root only when it is a Cargo project: never
+/// `/` nor the home directory (a server started there would make every file
+/// a candidate).
+fn project_dir(dir: &Path, home: Option<PathBuf>) -> bool {
+    let canonical = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let dir = canonical(dir);
+    dir.parent().is_some() && home.is_none_or(|home| canonical(&home) != dir) && dir.join("Cargo.toml").is_file()
+}
+
 /// The canonical form of `file` (absolute, or relative to the current
 /// directory or rustcms's workspace) and the root it is under.
 fn resolve(file: &str) -> Option<(PathBuf, &'static Root)> {
     let file = Path::new(file);
-    if file.extension().is_none_or(|e| e != "rs") {
-        return None;
-    }
     let candidates: Vec<PathBuf> = if file.is_absolute() {
         vec![file.to_path_buf()]
     } else {
@@ -79,6 +88,10 @@ fn resolve(file: &str) -> Option<(PathBuf, &'static Root)> {
     };
     candidates.into_iter().find_map(|candidate| {
         let path = candidate.canonicalize().ok()?;
+        // The file reached, not the name asked for (a `.rs` link to `.env`).
+        if path.extension().is_none_or(|e| e != "rs") {
+            return None;
+        }
         let root = ROOTS.iter().find(|r| path.starts_with(&r.path))?;
         path.metadata().ok()?.is_file().then_some((path, root))
     })
@@ -91,10 +104,24 @@ fn shown(path: &Path, root: &Root) -> String {
     relative.display().to_string()
 }
 
+/// At most [`MAX_SOURCE`] bytes of a regular file, opened without following
+/// a link and without waiting on a FIFO (the file may have been swapped since
+/// it was resolved).
 fn read(path: &Path) -> Option<String> {
-    let mut text = String::new();
-    std::fs::File::open(path).ok()?.take(MAX_SOURCE).read_to_string(&mut text).ok()?;
-    Some(text)
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = options.open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_SOURCE).read_to_end(&mut bytes).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Frames that are the error machinery itself, never the answer.
@@ -187,6 +214,38 @@ mod tests {
         let this = concat!(env!("CARGO_MANIFEST_DIR"), "/src/http/debug/source.rs");
         let (path, _) = resolve(this).expect("rustcms's own source is readable");
         assert!(machinery(&path));
+    }
+
+    #[test]
+    fn only_a_project_directory_is_a_root() {
+        let project = Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert!(project_dir(project, None));
+        assert!(!project_dir(Path::new("/"), None));
+        assert!(!project_dir(project, Some(project.to_path_buf())), "the home directory");
+        assert!(!project_dir(&project.join("src"), None), "no Cargo.toml");
+    }
+
+    #[test]
+    fn a_rust_named_link_to_another_file_is_refused() {
+        let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let secret = dir.path().join(".env");
+        std::fs::write(&secret, "APP_KEY=secret").unwrap();
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link.rs");
+            std::os::unix::fs::symlink(&secret, &link).unwrap();
+            assert!(resolve(link.to_str().unwrap()).is_none());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_is_not_waited_on() {
+        let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let fifo = dir.path().join("pipe.rs");
+        assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+        assert!(resolve(fifo.to_str().unwrap()).is_none(), "not a regular file");
+        assert!(read(&fifo).is_none(), "opened without blocking, refused");
     }
 
     #[test]

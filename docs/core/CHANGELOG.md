@@ -13,7 +13,8 @@ All notable changes are documented here. The format follows
   with the error's type, message, location, the source around it, its causes
   and the request (allowlisted headers, query values hidden, matched route),
   or the usual JSON with a `debug` object; the admin panel shows it after the
-  message. No script, its own CSP (style by hash), `no-store`. Locations come
+  message. Both copy the error as Markdown (for an AI assistant). Its own
+  CSP (style and its one script by hash), `no-store`. Locations come
   from `#[track_caller]` (`?`, `AppError::internal`) and, while on, a
   backtrace (`backtrace` 0.3.77) that finds the application's frame; a panic
   hook keeps the panic's line. Off everywhere else, byte for byte; with

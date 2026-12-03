@@ -323,7 +323,8 @@ export class ApiClient {
     if (!response.ok && !SAFE.has(method) && (response.status >= 500 || response.status === 408)) {
       // A server error, timeout or gateway error says nothing about whether the
       // write committed (e.g. the connection dropped while acknowledging COMMIT).
-      throw clientError(response.status, "outcome_unknown", "error.unconfirmed");
+      // A local debug server's details (ADR 0048) are kept: they say what failed.
+      throw clientError(response.status, "outcome_unknown", "error.unconfirmed", debugOf(payload));
     }
     if (!response.ok) {
       const error = new ApiError(response.status, errorBody(response, payload));
@@ -368,6 +369,18 @@ function localized(body: ErrorBody): string {
   return body.debug ? `${text} ${debugSummary(body.debug)}` : text;
 }
 
+/** The debug details as Markdown, for an issue or an AI assistant (the panel's "Copy" button). */
+export function debugMarkdown(debug: DebugDetails, status: number): string {
+  const lines = [`# ${debug.type}`, "", debug.message, ""];
+  if (debug.location) lines.push(`- Location: \`${debug.location}\``);
+  lines.push(`- Status: ${status}${debug.panic ? " (a panic)" : ""}`);
+  if (debug.causes.length > 0) {
+    lines.push("", "## Caused by", "");
+    debug.causes.forEach((cause, index) => lines.push(`${index + 1}. ${cause}`));
+  }
+  return lines.join("\n") + "\n";
+}
+
 /** `[Type at file:line] message`: the debug details shown after the message. */
 export function debugSummary(debug: DebugDetails): string {
   const where = debug.location ? ` @ ${debug.location}` : "";
@@ -380,6 +393,12 @@ function translated(body: ErrorBody): string {
   const specific = body.reason ? `error.${body.code}.${body.reason}` : null;
   const key = specific && has(specific) ? specific : `error.${body.code}`;
   return has(key) ? t(key as Key) : body.message;
+}
+
+/** The `debug` object of a local debug server's error body, when it has one. */
+function debugOf(payload: unknown): Partial<ErrorBody> {
+  const debug = payload && typeof payload === "object" ? (payload as { debug?: unknown }).debug : undefined;
+  return debug && typeof debug === "object" ? { debug: debug as DebugDetails } : {};
 }
 
 function errorBody(response: Response, payload: unknown): ErrorBody {

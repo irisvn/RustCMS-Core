@@ -14,17 +14,17 @@ mod page;
 mod source;
 
 use std::cell::RefCell;
+use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
-use std::sync::Once;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, Once, OnceLock};
 
 use axum::body::Body;
 use axum::extract::{ConnectInfo, MatchedPath, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use ipnet::IpNet;
 use serde::Serialize;
 
 use super::ClientIp;
@@ -40,17 +40,18 @@ pub(crate) fn enabled(config: &Config) -> bool {
 #[derive(Clone)]
 pub(crate) struct Gate {
     on: bool,
-    trusted: Arc<Vec<IpNet>>,
     /// The host of `app.url`, also accepted as local.
     app_host: Option<String>,
 }
 
-/// Headers a proxy or tunnel adds: present without a trusted proxy in front,
-/// the request did not come from this machine, whatever its socket says.
-const FORWARDING: [&str; 7] = [
+/// Headers a proxy or tunnel adds. Any of them refuses the page: the request
+/// may come from elsewhere through a process on this machine (ngrok,
+/// cloudflared, a local reverse proxy), whatever its socket says.
+const FORWARDING: [&str; 8] = [
     "forwarded",
     "x-forwarded-for",
     "x-forwarded-host",
+    "x-forwarded-proto",
     "x-real-ip",
     "cf-connecting-ip",
     "true-client-ip",
@@ -61,36 +62,59 @@ impl Gate {
     pub(crate) fn of(config: &Config) -> Self {
         let app_host = axum::http::Uri::try_from(config.app.url.as_str())
             .ok()
-            .and_then(|uri| uri.host().map(|h| h.trim_matches(['[', ']']).to_ascii_lowercase()));
-        Self { on: enabled(config), trusted: Arc::new(config.http.trusted_proxies.clone()), app_host }
+            .and_then(|uri| uri.host().map(|h| h.trim_matches(['[', ']']).trim_end_matches('.').to_ascii_lowercase()));
+        Self { on: enabled(config), app_host }
     }
 
+    /// A debug router, a socket peer and resolved client on loopback, no proxy
+    /// header, and a local host.
     fn allows(&self, req: &Request) -> bool {
-        if !self.on {
+        let loopback = |ip: IpAddr| ip.to_canonical().is_loopback();
+        self.on
+            && req.extensions().get::<ConnectInfo<SocketAddr>>().is_some_and(|c| loopback(c.0.ip()))
+            && req.extensions().get::<ClientIp>().is_some_and(|ip| loopback(ip.0))
+            && !FORWARDING.iter().any(|name| req.headers().contains_key(*name))
+            && self.local_host(req)
+    }
+
+    /// The host the client asked for is a loopback name or address, or
+    /// `app.url`'s host: one `Host` header (or only the URI's authority), no
+    /// user info, a valid port, and the same host in both when both are given.
+    fn local_host(&self, req: &Request) -> bool {
+        let mut hosts = req.headers().get_all(header::HOST).iter();
+        let header = hosts.next();
+        if hosts.next().is_some() {
             return false;
         }
-        let loopback = req.extensions().get::<ClientIp>().is_some_and(|ip| ip.0.to_canonical().is_loopback());
-        let peer = req.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip().to_canonical());
-        let Some(peer) = peer else {
-            return false;
+        let parse = |text: &str| -> Option<String> {
+            let authority = text.parse::<axum::http::uri::Authority>().ok()?;
+            // A `:` after the host (after `]` for IPv6) means a port, which must be a number.
+            let text = authority.as_str();
+            let after_host = text.rsplit_once(']').map_or(text, |(_, rest)| rest);
+            if text.contains('@') || (after_host.contains(':') && authority.port_u16().is_none()) {
+                return None;
+            }
+            Some(authority.host().trim_matches(['[', ']']).trim_end_matches('.').to_ascii_lowercase())
         };
-        let forwarded = FORWARDING.iter().any(|name| req.headers().contains_key(*name));
-        let through_trusted = self.trusted.iter().any(|net| net.contains(&peer));
-        loopback && (!forwarded || through_trusted) && self.local_host(req)
-    }
-
-    /// The host the client asked for (`Host`, or the URI's authority) is a
-    /// loopback name or address, or `app.url`'s host.
-    fn local_host(&self, req: &Request) -> bool {
-        let host = req
-            .headers()
-            .get(header::HOST)
-            .and_then(|h| h.to_str().ok())
-            .or_else(|| req.uri().authority().map(|a| a.as_str()));
-        let Some(host) = host.and_then(|h| h.parse::<axum::http::uri::Authority>().ok()) else {
-            return false;
+        let from_header = match header {
+            Some(value) => match value.to_str().ok().and_then(parse) {
+                Some(name) => Some(name),
+                None => return false,
+            },
+            None => None,
         };
-        let name = host.host().trim_matches(['[', ']']).to_ascii_lowercase();
+        let from_uri = match req.uri().authority() {
+            Some(authority) => match parse(authority.as_str()) {
+                Some(name) => Some(name),
+                None => return false,
+            },
+            None => None,
+        };
+        let name = match (from_header, from_uri) {
+            (Some(a), Some(b)) if a != b => return false,
+            (Some(name), _) | (None, Some(name)) => name,
+            (None, None) => return false,
+        };
         name == "localhost"
             || name.ends_with(".localhost")
             || name.parse::<IpAddr>().is_ok_and(|ip| ip.to_canonical().is_loopback())
@@ -112,6 +136,17 @@ pub(crate) fn enable() {
     install_panic_hook();
 }
 
+/// Longest message or cause shown (characters); at most this many causes.
+const MAX_TEXT: usize = 4_000;
+const MAX_CAUSES: usize = 10;
+
+fn bounded(text: &str) -> String {
+    match text.char_indices().nth(MAX_TEXT) {
+        Some((cut, _)) => format!("{}…", &text[..cut]),
+        None => text.to_owned(),
+    }
+}
+
 /// What went wrong, for the debug page.
 #[derive(Clone)]
 pub(crate) struct Report(Arc<Details>);
@@ -127,24 +162,26 @@ pub(crate) struct Details {
 }
 
 impl Report {
+    /// The report of an internal error (bounded only now: redaction ran on
+    /// the whole text).
     pub(crate) fn error(error: InternalError) -> Self {
         let location = error.location();
         Self(Arc::new(Details {
             panic: false,
             type_name: error.type_name().to_owned(),
-            message: error.message().to_owned(),
+            message: bounded(error.message()),
             location: Some((location.file().to_owned(), location.line())),
-            causes: error.causes().to_vec(),
+            causes: error.causes().iter().take(MAX_CAUSES).map(|c| bounded(c)).collect(),
             trace: error.trace().cloned(),
         }))
     }
 
-    fn panic(message: String, captured: Option<Panicked>) -> Self {
+    fn panic(message: Option<&str>, captured: Option<Panicked>) -> Self {
         let (location, trace) = captured.map_or((None, None), |p| (Some((p.file, p.line)), p.trace));
         Self(Arc::new(Details {
             panic: true,
             type_name: "panic".to_owned(),
-            message,
+            message: message.map_or_else(|| "(a panic without a message)".to_owned(), bounded),
             location,
             causes: Vec::new(),
             trace,
@@ -153,7 +190,15 @@ impl Report {
 }
 
 // ---------------------------------------------------------------------------
-// Panics
+// Request context: the matched route and the panic of this request
+
+/// Made by [`render`] for a request that may see the page, filled inside the
+/// router: survives a panic's unwinding, unlike response extensions.
+#[derive(Default)]
+pub(crate) struct Context {
+    route: OnceLock<String>,
+    panic: Mutex<Option<Panicked>>,
+}
 
 struct Panicked {
     file: String,
@@ -163,9 +208,10 @@ struct Panicked {
 }
 
 thread_local! {
-    /// The latest panic on this thread, kept by the hook: catching a panic
-    /// hands over its payload, not its location.
-    static LATEST: RefCell<Option<Panicked>> = const { RefCell::new(None) };
+    /// The context of the request being polled on this thread, set by
+    /// [`CaptureLayer`] around each call and poll: the hook writes the panic
+    /// there, so a panic of anything else is never taken for this one.
+    static CURRENT: RefCell<Option<Arc<Context>>> = const { RefCell::new(None) };
 }
 
 fn install_panic_hook() {
@@ -173,60 +219,122 @@ fn install_panic_hook() {
     INSTALLED.call_once(|| {
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
-            if capturing()
-                && let Some(location) = info.location()
-            {
-                let panicked = Panicked {
-                    file: location.file().to_owned(),
-                    line: location.line(),
-                    message: info.payload_as_str().map(str::to_owned),
-                    trace: Some(Arc::new(backtrace::Backtrace::new_unresolved())),
-                };
-                LATEST.with(|latest| *latest.borrow_mut() = Some(panicked));
+            if let Some(location) = info.location() {
+                let context = CURRENT.try_with(|current| current.borrow().clone()).ok().flatten();
+                if let Some(context) = context {
+                    let panicked = Panicked {
+                        file: location.file().to_owned(),
+                        line: location.line(),
+                        message: info.payload_as_str().map(str::to_owned),
+                        trace: Some(Arc::new(backtrace::Backtrace::new_unresolved())),
+                    };
+                    if let Ok(mut slot) = context.panic.lock() {
+                        *slot = Some(panicked);
+                    }
+                }
             }
             previous(info);
         }));
     });
 }
 
+/// Runs `f` with `context` as this thread's current request context,
+/// restoring the previous one afterwards, also when `f` unwinds.
+fn scoped<R>(context: &Option<Arc<Context>>, f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<Arc<Context>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let previous = self.0.take();
+            let _ = CURRENT.try_with(|current| *current.borrow_mut() = previous);
+        }
+    }
+    let previous = CURRENT.with(|current| std::mem::replace(&mut *current.borrow_mut(), context.clone()));
+    let _restore = Restore(previous);
+    f()
+}
+
+/// Inside the panic catcher: makes the request's [`Context`] current while
+/// its service is called and its future polled.
+#[derive(Clone, Copy)]
+pub(crate) struct CaptureLayer;
+
+impl<S> tower::Layer<S> for CaptureLayer {
+    type Service = Capture<S>;
+
+    fn layer(&self, inner: S) -> Capture<S> {
+        Capture { inner }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Capture<S> {
+    inner: S,
+}
+
+impl<S> tower::Service<Request> for Capture<S>
+where
+    S: tower::Service<Request, Response = Response>,
+    S::Future: Send + 'static,
+{
+    type Response = Response;
+    type Error = S::Error;
+    type Future = Scoped<S::Future>;
+
+    fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Self::Error>> {
+        self.inner.poll_ready(cx)
+    }
+
+    fn call(&mut self, req: Request) -> Self::Future {
+        let context = req.extensions().get::<Arc<Context>>().cloned();
+        let inner = &mut self.inner;
+        let future = scoped(&context, || inner.call(req));
+        Scoped { context, future: Box::pin(future) }
+    }
+}
+
+pub(crate) struct Scoped<F> {
+    context: Option<Arc<Context>>,
+    future: Pin<Box<F>>,
+}
+
+impl<F: Future> Future for Scoped<F> {
+    type Output = F::Output;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<F::Output> {
+        let this = &mut *self;
+        scoped(&this.context, || this.future.as_mut().poll(cx))
+    }
+}
+
 fn payload_message(payload: &(dyn std::any::Any + Send)) -> Option<&str> {
     payload.downcast_ref::<&str>().copied().or_else(|| payload.downcast_ref::<String>().map(String::as_str))
 }
 
-/// The 500 of a caught panic. While capturing, the panic's message and the
-/// location the hook saw on this thread are attached for the debug page
-/// (only when the hook's message is this payload's: a stale capture from
-/// another panic, or a panic caught on another thread, is not used).
+/// The 500 of a caught panic. When the request may see the page, its
+/// context gets the caught message; [`render`] joins it to what the hook
+/// recorded in that context.
 pub(crate) fn panic_response(payload: Box<dyn std::any::Any + Send>) -> Response {
     let mut response = AppError::Internal(InternalError::new("handler panicked")).into_response();
     response.extensions_mut().remove::<Report>();
     if capturing() {
-        let message = payload_message(payload.as_ref()).map(str::to_owned);
-        let captured = LATEST.with(|latest| latest.borrow_mut().take()).filter(|p| p.message == message);
-        let message = message.unwrap_or_else(|| "(a panic without a message)".to_owned());
-        response.extensions_mut().insert(Report::panic(message, captured));
+        response.extensions_mut().insert(Caught(payload_message(payload.as_ref()).map(str::to_owned)));
     }
     response
 }
 
+/// The message of a caught panic, on its 500.
+#[derive(Clone)]
+struct Caught(Option<String>);
+
 // ---------------------------------------------------------------------------
 // Middleware
 
-/// The matched route, copied from inside the router (outer layers run before
-/// routing and do not see it).
-#[derive(Clone)]
-struct Route(String);
-
-pub(crate) async fn remember_route(State(on): State<bool>, req: Request, next: Next) -> Response {
-    if !on {
-        return next.run(req).await;
+pub(crate) async fn remember_route(req: Request, next: Next) -> Response {
+    if let (Some(context), Some(path)) = (req.extensions().get::<Arc<Context>>(), req.extensions().get::<MatchedPath>())
+    {
+        let _ = context.route.set(path.as_str().to_owned());
     }
-    let route = req.extensions().get::<MatchedPath>().map(|p| Route(p.as_str().to_owned()));
-    let mut response = next.run(req).await;
-    if let Some(route) = route {
-        response.extensions_mut().insert(route);
-    }
-    response
+    next.run(req).await
 }
 
 /// Headers shown on the page: an allowlist, so credentials an application
@@ -261,12 +369,15 @@ pub(crate) struct RequestFacts {
 /// Renders the report of a 5xx for a loopback client of a debug router.
 /// (Otherwise, or on a router built without the page, only the report is
 /// dropped.)
-pub(crate) async fn render(State(gate): State<Gate>, req: Request, next: Next) -> Response {
+pub(crate) async fn render(State(gate): State<Gate>, mut req: Request, next: Next) -> Response {
     if !gate.allows(&req) {
         let mut response = next.run(req).await;
         response.extensions_mut().remove::<Report>();
+        response.extensions_mut().remove::<Caught>();
         return response;
     }
+    let context = Arc::new(Context::default());
+    req.extensions_mut().insert(context.clone());
     let html = wants_html(req.headers());
     let head = req.method() == Method::HEAD;
     let mut facts = RequestFacts {
@@ -277,13 +388,23 @@ pub(crate) async fn render(State(gate): State<Gate>, req: Request, next: Next) -
         request_id: req.headers().get("x-request-id").and_then(|v| v.to_str().ok()).map(str::to_owned),
     };
     let mut response = next.run(req).await;
-    let Some(report) = response.extensions_mut().remove::<Report>() else {
+    let report = match response.extensions_mut().remove::<Caught>() {
+        // A panic: where the hook saw it in this request, when that was this
+        // panic (its message; a non-string payload has none).
+        Some(Caught(message)) => {
+            let captured = context.panic.lock().ok().and_then(|mut slot| slot.take());
+            let captured = captured.filter(|p| p.message == message);
+            Some(Report::panic(message.as_deref(), captured))
+        }
+        None => response.extensions_mut().remove::<Report>(),
+    };
+    let Some(report) = report else {
         return response;
     };
     if !response.status().is_server_error() {
         return response;
     }
-    facts.route = response.extensions().get::<Route>().map(|r| r.0.clone());
+    facts.route = context.route.get().cloned();
     let status = response.status();
     // File reads and symbol resolution block: off the async workers. A
     // renderer that fails keeps the response it was given.
@@ -477,6 +598,53 @@ mod tests {
         let mut xhr = accept("text/html");
         xhr.insert("x-requested-with", "XMLHttpRequest".parse().unwrap());
         assert!(!wants_html(&xhr));
+    }
+
+    fn host_allowed(uri: &str, hosts: &[&str]) -> bool {
+        let gate = Gate { on: true, app_host: Some("blog.test".to_owned()) };
+        let mut builder = Request::builder().uri(uri);
+        for host in hosts {
+            builder = builder.header(header::HOST, *host);
+        }
+        gate.local_host(&builder.body(Body::empty()).unwrap())
+    }
+
+    #[test]
+    fn hosts_must_be_local_and_unambiguous() {
+        for ok in
+            ["localhost", "localhost:8000", "LOCALHOST.", "api.localhost", "127.0.0.1:1", "[::1]:8000", "blog.test"]
+        {
+            assert!(host_allowed("/", &[ok]), "{ok}");
+        }
+        for refused in [
+            "attacker.example",
+            "localhost.attacker.example",
+            "user@localhost",
+            "localhost:invalid",
+            "localhost:99999",
+            "127.0.0.1.nip.io",
+            "",
+        ] {
+            assert!(!host_allowed("/", &[refused]), "{refused}");
+        }
+        assert!(!host_allowed("/", &[]), "no host at all");
+        assert!(!host_allowed("/", &["localhost", "localhost"]), "two Host headers");
+        assert!(host_allowed("http://localhost:8000/x", &[]), "the authority alone (HTTP/2)");
+        assert!(host_allowed("http://localhost:8000/x", &["localhost:8000"]));
+        assert!(!host_allowed("http://attacker.example/x", &["localhost"]), "authority and Host disagree");
+        assert!(!host_allowed("http://user@localhost/x", &[]), "user info in the authority");
+    }
+
+    #[test]
+    fn reports_are_bounded_after_redaction() {
+        let long = "é".repeat(MAX_TEXT + 50);
+        let mut error = InternalError::new(long.clone());
+        error = error.redact(|_| {});
+        let report = Report::error(error);
+        assert_eq!(report.0.message.chars().count(), MAX_TEXT + 1);
+        let panic = Report::panic(Some(&long), None);
+        assert_eq!(panic.0.message.chars().count(), MAX_TEXT + 1);
+        assert_eq!(Report::panic(None, None).0.message, "(a panic without a message)");
     }
 
     #[test]

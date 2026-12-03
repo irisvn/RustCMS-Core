@@ -527,7 +527,7 @@ carries a stable `code` (`write_conflict`, or one named by its endpoint:
 | 413    | `payload_too_large` |
 | 422    | `validation_failed` |
 | 429    | `too_many_requests`, with `Retry-After` (seconds) |
-| 500    | `internal_error` (details are logged, never returned) |
+| 500    | `internal_error` (details are logged; only a local debug server adds `debug: {type, message, location, causes, panic}`, ADR 0048, shown by the SPA after the message) |
 
 ## Idempotency keys
 
