@@ -4,6 +4,7 @@
 //! replacing what the developer edited (checksums in `.rustcms/agents.json`,
 //! like the SDK's `MANIFEST`). The links point at the guide of the RustCMS
 //! version the application uses (its `Cargo.lock`), never at a secret.
+//! ADR 0047.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -19,21 +20,27 @@ use crate::release;
 
 static KIT: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/templates/agents");
 
-const BEGIN: &str = "<!-- rustcms:agents:begin";
+const BEGIN: &str = "<!-- rustcms:agents:begin v";
 const END: &str = "<!-- rustcms:agents:end -->";
+/// Anything that looks like a marker: a line holding it that is not exactly a
+/// marker is refused rather than guessed.
+const MARKER: &str = "rustcms:agents:";
 pub const STATE: &str = ".rustcms/agents.json";
 const AGENTS: &str = "AGENTS.md";
 const CLAUDE: &str = "CLAUDE.md";
 const IMPORT: &str = "@AGENTS.md";
 /// The last release whose guide has no Markdown copy (`llms.txt`, `md/`).
 const LAST_WITHOUT_MARKDOWN: semver::Version = semver::Version::new(0, 15, 0);
+/// The oldest release the kit's text is true for (encrypted columns,
+/// schedules, React pages, `AdminRoutes` streams and sockets).
+const OLDEST: semver::Version = semver::Version::new(0, 15, 0);
 
 /// The guide the kit links to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Docs {
-    /// A release (a tag of RustCMS-Core, or a registry version).
+    /// A release of RustCMS-Core (its tag), or a registry version.
     Release(semver::Version),
-    /// A branch, a revision or a local checkout: the guide of `main`.
+    /// A branch, a revision, a local checkout or another repository: the guide of `main`.
     Dev(semver::Version),
 }
 
@@ -70,28 +77,62 @@ struct KitVars {
     skills: bool,
 }
 
-/// The guide of the `rustcms` package in a `Cargo.lock`, by its resolved source.
-pub fn docs_from_lock(lock: &str) -> anyhow::Result<Docs> {
+/// `https://github.com/x/y` from a Cargo git source or a repository URL.
+fn repository(url: &str) -> String {
+    let url = url.strip_prefix("git+").unwrap_or(url);
+    let url = url.split(['?', '#']).next().unwrap_or_default();
+    url.trim_end_matches('/').trim_end_matches(".git").to_ascii_lowercase()
+}
+
+/// The guide of the `rustcms` package that `app` depends on in a `Cargo.lock`
+/// (a workspace lock may hold several), by its resolved source.
+pub fn docs_from_lock(lock: &str, app: &str) -> anyhow::Result<Docs> {
     let doc: toml::Table = lock.parse().context("Cargo.lock is not valid TOML")?;
-    let packages = doc.get("package").and_then(toml::Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    let found: Vec<&toml::Table> = packages
+    let packages: Vec<&toml::Table> = doc
+        .get("package")
+        .and_then(toml::Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
         .iter()
         .filter_map(toml::Value::as_table)
-        .filter(|p| p.get("name").and_then(toml::Value::as_str) == Some("rustcms"))
         .collect();
-    let [package] = found.as_slice() else {
-        bail!("Cargo.lock has {} `rustcms` packages, expected one", found.len());
+    let str_of = |p: &toml::Table, key: &str| p.get(key).and_then(toml::Value::as_str).map(str::to_owned);
+    let candidates: Vec<&toml::Table> =
+        packages.iter().copied().filter(|p| str_of(p, "name").as_deref() == Some("rustcms")).collect();
+    // The application's own edge, `rustcms [version] [(source)]`, picks one.
+    let edge = packages
+        .iter()
+        .filter(|p| str_of(p, "name").as_deref() == Some(app))
+        .flat_map(|p| p.get("dependencies").and_then(toml::Value::as_array).cloned().unwrap_or_default())
+        .filter_map(|d| d.as_str().map(str::to_owned))
+        .find(|d| d.split_whitespace().next() == Some("rustcms"));
+    let chosen: Vec<&toml::Table> = match &edge {
+        Some(edge) => {
+            let mut parts = edge.split_whitespace().skip(1);
+            let version = parts.next();
+            let source = edge.split_once('(').map(|(_, s)| s.trim_end_matches(')'));
+            candidates
+                .iter()
+                .copied()
+                .filter(|p| version.is_none_or(|v| str_of(p, "version").as_deref() == Some(v)))
+                .filter(|p| source.is_none_or(|s| str_of(p, "source").as_deref() == Some(s)))
+                .collect()
+        }
+        None => candidates,
     };
-    let version = package.get("version").and_then(toml::Value::as_str).context("`rustcms` has no version")?;
-    let version = semver::Version::parse(version).with_context(|| format!("`rustcms` version {version}"))?;
-    let Some(source) = package.get("source").and_then(toml::Value::as_str) else {
+    let [package] = chosen.as_slice() else {
+        bail!("cannot tell which `rustcms` package {app} uses in Cargo.lock ({} found)", chosen.len());
+    };
+    let version = str_of(package, "version").context("`rustcms` has no version in Cargo.lock")?;
+    let version = semver::Version::parse(&version).with_context(|| format!("`rustcms` version {version}"))?;
+    let Some(source) = str_of(package, "source") else {
         return Ok(Docs::Dev(version)); // a path
     };
     if source.starts_with("registry+") || source.starts_with("sparse+") {
         return Ok(Docs::Release(version));
     }
-    if let Some(git) = source.strip_prefix("git+") {
-        let query = git.split_once('?').map(|(_, q)| q.split('#').next().unwrap_or_default()).unwrap_or_default();
+    if source.starts_with("git+") && repository(&source) == repository(release::CORE_REPOSITORY) {
+        let query = source.split_once('?').map(|(_, q)| q.split('#').next().unwrap_or_default()).unwrap_or_default();
         let tag = query.split('&').find_map(|kv| kv.strip_prefix("tag="));
         if tag == Some(format!("v{version}").as_str()) {
             return Ok(Docs::Release(version));
@@ -101,7 +142,7 @@ pub fn docs_from_lock(lock: &str) -> anyhow::Result<Docs> {
 }
 
 /// The guide of the application at `root`, from the lockfile Cargo uses for it.
-fn docs_of(root: &Path, cargo: &dyn Fn() -> Command) -> anyhow::Result<Docs> {
+fn docs_of(root: &Path, app: &str, cargo: &dyn Fn() -> Command) -> anyhow::Result<Docs> {
     let path = crate::upgrade::lockfile(root, cargo)?;
     let lock = match std::fs::read_to_string(&path) {
         Ok(lock) => lock,
@@ -110,11 +151,16 @@ fn docs_of(root: &Path, cargo: &dyn Fn() -> Command) -> anyhow::Result<Docs> {
         }
         Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
     };
-    docs_from_lock(&lock)
+    docs_from_lock(&lock, app)
+}
+
+/// Line endings do not count: a kit checked out with CRLF is not "edited".
+fn normalize(text: &str) -> String {
+    text.replace("\r\n", "\n")
 }
 
 fn digest(text: &str) -> String {
-    hex::encode(Sha256::digest(text.as_bytes()))
+    hex::encode(Sha256::digest(normalize(text).as_bytes()))
 }
 
 /// The kit rendered for `name` and `docs`: path in the application → contents.
@@ -127,8 +173,7 @@ fn render_kit(name: &str, docs: &Docs) -> anyhow::Result<BTreeMap<String, String
         dev: matches!(docs, Docs::Dev(_)),
         skills: true,
     };
-    let mut files = BTreeMap::new();
-    let mut add = |dir: &Dir<'_>| -> anyhow::Result<()> {
+    fn walk(dir: &Dir<'_>, vars: &KitVars, files: &mut BTreeMap<String, String>) -> anyhow::Result<()> {
         for file in dir.files() {
             let rel = file.path().to_string_lossy().replace('\\', "/");
             let out = match rel.strip_prefix("skills/") {
@@ -136,33 +181,59 @@ fn render_kit(name: &str, docs: &Docs) -> anyhow::Result<BTreeMap<String, String
                 None => rel.clone(),
             };
             let template = file.contents_utf8().with_context(|| format!("{rel} is not UTF-8"))?;
-            files.insert(out, crate::scaffold::render(template, &vars).with_context(|| format!("rendering {rel}"))?);
+            files.insert(out, crate::scaffold::render(template, vars).with_context(|| format!("rendering {rel}"))?);
+        }
+        for sub in dir.dirs() {
+            walk(sub, vars, files)?;
         }
         Ok(())
-    };
-    add(&KIT)?;
-    fn walk<'a>(dir: &'a Dir<'a>, out: &mut Vec<&'a Dir<'a>>) {
-        for sub in dir.dirs() {
-            out.push(sub);
-            walk(sub, out);
-        }
     }
-    let mut dirs = Vec::new();
-    walk(&KIT, &mut dirs);
-    for dir in dirs {
-        add(dir)?;
-    }
+    let mut files = BTreeMap::new();
+    walk(&KIT, &vars, &mut files)?;
     Ok(files)
 }
 
-/// The RustCMS block of an `AGENTS.md`: `None` without markers; an error when
-/// they are duplicated, missing or out of order.
+/// The RustCMS block of an `AGENTS.md`, from its begin marker line to its end
+/// marker line: `None` without markers. Only whole lines outside code fences
+/// count; a line that mentions a marker otherwise, or a duplicated, missing
+/// or misplaced marker, is an error (the file is left alone).
 fn block(text: &str) -> Result<Option<std::ops::Range<usize>>, String> {
-    let begins: Vec<usize> = text.match_indices(BEGIN).map(|(i, _)| i).collect();
-    let ends: Vec<usize> = text.match_indices(END).map(|(i, _)| i).collect();
+    let mut begins = Vec::new();
+    let mut ends = Vec::new();
+    let mut fence: Option<(char, usize)> = None;
+    let mut offset = 0;
+    for (number, line) in text.split_inclusive('\n').enumerate() {
+        let start = offset;
+        offset += line.len();
+        let trimmed = line.trim();
+        let run = |c: char| trimmed.chars().take_while(|&x| x == c).count();
+        if let Some((c, n)) = fence {
+            if run(c) >= n && trimmed.chars().all(|x| x == c) {
+                fence = None;
+            }
+            continue;
+        }
+        if let Some(c) = ['`', '~'].into_iter().find(|&c| run(c) >= 3) {
+            fence = Some((c, run(c)));
+            continue;
+        }
+        if !trimmed.contains(MARKER) {
+            continue;
+        }
+        let end_of_line = start + line.trim_end_matches(['\n', '\r']).len();
+        if trimmed == END {
+            ends.push(end_of_line);
+        } else if let Some(version) = trimmed.strip_prefix(BEGIN).and_then(|r| r.strip_suffix(" -->"))
+            && semver::Version::parse(version).is_ok()
+        {
+            begins.push(start);
+        } else {
+            return Err(format!("line {} is not a valid marker: `{trimmed}`", number + 1));
+        }
+    }
     match (begins.as_slice(), ends.as_slice()) {
         ([], []) => Ok(None),
-        ([b], [e]) if b < e => Ok(Some(*b..*e + END.len())),
+        ([b], [e]) if b < e => Ok(Some(*b..*e)),
         ([_], [_]) => Err("its end marker comes before its begin marker".into()),
         _ => Err(format!("it has {} begin and {} end markers, expected one of each", begins.len(), ends.len())),
     }
@@ -171,8 +242,8 @@ fn block(text: &str) -> Result<Option<std::ops::Range<usize>>, String> {
 /// The version written in the begin marker of an `AGENTS.md`.
 pub fn block_version(text: &str) -> Option<semver::Version> {
     let range = block(text).ok()??;
-    let rest = text[range].strip_prefix(BEGIN)?.trim_start().strip_prefix('v')?;
-    semver::Version::parse(rest.split_whitespace().next()?).ok()
+    let first = text[range].lines().next()?.trim();
+    semver::Version::parse(first.strip_prefix(BEGIN)?.strip_suffix(" -->")?).ok()
 }
 
 pub struct Options {
@@ -197,10 +268,44 @@ struct State {
     files: BTreeMap<String, String>,
 }
 
+/// `root/rel` when no part of it below `root` is a symbolic link: the kit
+/// never writes through a link, inside the application or out of it.
+fn inside(root: &Path, rel: &str) -> anyhow::Result<std::path::PathBuf> {
+    let mut path = root.to_path_buf();
+    for part in rel.split('/') {
+        path.push(part);
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                bail!("{} is a symbolic link: the kit is not written through it", path.display())
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+            Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+        }
+    }
+    Ok(root.join(rel))
+}
+
+/// Written next to the file, then renamed over it: a failure leaves the old file whole.
+fn write_atomic(path: &Path, contents: &str) -> anyhow::Result<()> {
+    let dir = path.parent().expect("a file");
+    std::fs::create_dir_all(dir)?;
+    let mut temp = tempfile::NamedTempFile::new_in(dir).with_context(|| format!("writing in {}", dir.display()))?;
+    std::io::Write::write_all(&mut temp, contents.as_bytes())?;
+    temp.persist(path).with_context(|| format!("writing {}", path.display()))?;
+    Ok(())
+}
+
 /// Writes or refreshes the kit of the application at `root`.
 pub fn refresh(root: &Path, name: &str, docs: &Docs, options: &Options) -> anyhow::Result<Report> {
+    if docs.version() < &OLDEST {
+        bail!(
+            "the kit is written for RustCMS {OLDEST} and later; this application uses {}: `rustcms upgrade` first",
+            docs.version()
+        );
+    }
     let kit = render_kit(name, docs)?;
-    let state_path = root.join(STATE);
+    let state_path = inside(root, STATE)?;
     let (recorded, state_ok) = match std::fs::read_to_string(&state_path) {
         Ok(text) => match serde_json::from_str::<State>(&text) {
             Ok(state) => (state.files, true),
@@ -218,15 +323,11 @@ pub fn refresh(root: &Path, name: &str, docs: &Docs, options: &Options) -> anyho
     }
     let mut next = BTreeMap::new();
     let write = |path: &Path, contents: &str| -> anyhow::Result<()> {
-        if options.dry_run {
-            return Ok(());
-        }
-        std::fs::create_dir_all(path.parent().expect("a file"))?;
-        std::fs::write(path, contents).with_context(|| format!("writing {}", path.display()))
+        if options.dry_run { Ok(()) } else { write_atomic(path, contents) }
     };
 
     for (rel, fresh) in &kit {
-        let path = root.join(rel);
+        let path = inside(root, rel)?;
         let current = match std::fs::read_to_string(&path) {
             Ok(text) => Some(text),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -240,7 +341,8 @@ pub fn refresh(root: &Path, name: &str, docs: &Docs, options: &Options) -> anyho
                 }
                 Some(text) if text.lines().any(|l| l.trim() == IMPORT) => report.unchanged.push(rel.clone()),
                 Some(text) => {
-                    write(&path, &format!("{IMPORT}\n\n{text}"))?;
+                    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+                    write(&path, &format!("{IMPORT}{newline}{newline}{text}"))?;
                     report.written.push(rel.clone());
                     report.notes.push(format!("{CLAUDE}: added `{IMPORT}` at the top; the rest is yours"));
                 }
@@ -248,41 +350,40 @@ pub fn refresh(root: &Path, name: &str, docs: &Docs, options: &Options) -> anyho
             continue;
         }
         // AGENTS.md is compared by its block only; any other file as a whole.
-        let (fresh_part, current_part, splice): (&str, Option<String>, Option<std::ops::Range<usize>>) =
-            if rel == AGENTS {
-                let fresh_block = &fresh[block(fresh).expect("the template's markers").expect("a block")];
-                match &current {
-                    None => (fresh_block, None, None),
-                    Some(text) => match block(text) {
-                        Err(reason) => {
-                            report.refused.push((rel.clone(), format!("{reason}: fix the markers by hand")));
-                            keep(&mut next, &recorded, rel);
-                            continue;
-                        }
-                        Ok(None) => {
-                            report.refused.push((
-                                rel.clone(),
-                                format!(
-                                    "no RustCMS block: add the lines `{BEGIN} v{} -->` and `{END}` where it goes",
-                                    docs.version()
-                                ),
-                            ));
-                            keep(&mut next, &recorded, rel);
-                            continue;
-                        }
-                        Ok(Some(range)) => (fresh_block, Some(text[range.clone()].to_owned()), Some(range)),
-                    },
-                }
-            } else {
-                (fresh.as_str(), current.clone(), None)
-            };
+        let (fresh_part, current_part, splice) = if rel == AGENTS {
+            let fresh_block = &fresh[block(fresh).expect("the template's markers").expect("a block")];
+            match &current {
+                None => (fresh_block, None, None),
+                Some(text) => match block(text) {
+                    Err(reason) => {
+                        report.refused.push((rel.clone(), format!("{reason}: fix the markers by hand")));
+                        keep(&mut next, &recorded, rel);
+                        continue;
+                    }
+                    Ok(None) => {
+                        report.refused.push((
+                            rel.clone(),
+                            format!(
+                                "no RustCMS block: add the lines `{BEGIN}{} -->` and `{END}` where it goes",
+                                docs.version()
+                            ),
+                        ));
+                        keep(&mut next, &recorded, rel);
+                        continue;
+                    }
+                    Ok(Some(range)) => (fresh_block, Some(text[range.clone()].to_owned()), Some(range)),
+                },
+            }
+        } else {
+            (fresh.as_str(), current.clone(), None)
+        };
         let Some(current_part) = current_part else {
             write(&path, fresh)?;
             report.written.push(rel.clone());
             next.insert(rel.clone(), digest(fresh_part));
             continue;
         };
-        if current_part == fresh_part {
+        if normalize(&current_part) == normalize(fresh_part) {
             report.unchanged.push(rel.clone());
             next.insert(rel.clone(), digest(fresh_part));
             continue;
@@ -295,23 +396,25 @@ pub fn refresh(root: &Path, name: &str, docs: &Docs, options: &Options) -> anyho
         }
         if !untouched {
             println!("{rel}: your changes are replaced (--force):");
-            print_diff(&current_part, fresh_part);
+            print_diff(&normalize(&current_part), fresh_part);
             report.conflicts.push(rel.clone());
         }
+        // The file's own line endings are kept.
+        let crlf = current.as_deref().is_some_and(|t| t.contains("\r\n"));
+        let fresh_part = if crlf { fresh_part.replace('\n', "\r\n") } else { fresh_part.to_owned() };
         let contents = match (&current, splice) {
             (Some(text), Some(range)) => format!("{}{fresh_part}{}", &text[..range.start], &text[range.end..]),
-            _ => fresh.clone(),
+            _ => fresh_part.clone(),
         };
         write(&path, &contents)?;
         report.written.push(rel.clone());
-        next.insert(rel.clone(), digest(fresh_part));
+        next.insert(rel.clone(), digest(&fresh_part));
     }
 
     let state = State { version: docs.version().to_string(), files: next };
     let text = format!("{}\n", serde_json::to_string_pretty(&state)?);
     if !options.dry_run && std::fs::read_to_string(&state_path).ok().as_deref() != Some(text.as_str()) {
-        std::fs::create_dir_all(state_path.parent().expect("a file"))?;
-        std::fs::write(&state_path, text).with_context(|| format!("writing {}", state_path.display()))?;
+        write_atomic(&state_path, &text)?;
     }
     Ok(report)
 }
@@ -323,14 +426,35 @@ fn keep(next: &mut BTreeMap<String, String>, recorded: &BTreeMap<String, String>
     }
 }
 
-fn print_diff(before: &str, after: &str) {
+/// A line diff in order (longest common subsequence): `-` removed, `+` added.
+fn diff(before: &str, after: &str) -> Vec<String> {
     let old: Vec<&str> = before.lines().collect();
     let new: Vec<&str> = after.lines().collect();
-    for line in old.iter().filter(|l| !new.contains(l)) {
-        println!("  - {line}");
+    let mut lcs = vec![vec![0usize; new.len() + 1]; old.len() + 1];
+    for i in (0..old.len()).rev() {
+        for j in (0..new.len()).rev() {
+            lcs[i][j] = if old[i] == new[j] { lcs[i + 1][j + 1] + 1 } else { lcs[i + 1][j].max(lcs[i][j + 1]) };
+        }
     }
-    for line in new.iter().filter(|l| !old.contains(l)) {
-        println!("  + {line}");
+    let (mut i, mut j, mut out) = (0, 0, Vec::new());
+    while i < old.len() || j < new.len() {
+        if i < old.len() && j < new.len() && old[i] == new[j] {
+            i += 1;
+            j += 1;
+        } else if j < new.len() && (i == old.len() || lcs[i][j + 1] >= lcs[i + 1][j]) {
+            out.push(format!("+ {}", new[j]));
+            j += 1;
+        } else {
+            out.push(format!("- {}", old[i]));
+            i += 1;
+        }
+    }
+    out
+}
+
+fn print_diff(before: &str, after: &str) {
+    for line in diff(before, after) {
+        println!("  {line}");
     }
 }
 
@@ -345,10 +469,11 @@ pub fn install_new(root: &Path, name: &str, dev: bool) -> anyhow::Result<()> {
 
 /// `rustcms agents`.
 pub fn run(project: &Project, options: &Options) -> anyhow::Result<ExitCode> {
-    let docs = docs_of(&project.root, &crate::upgrade::cargo)?;
+    let docs = docs_of(&project.root, &project.package, &crate::upgrade::cargo)?;
     if let Docs::Dev(_) = docs {
         println!(
-            "note: RustCMS comes from a branch, a revision or a local checkout: the kit links to the guide of main"
+            "note: RustCMS comes from a branch, a revision, a local checkout or another repository: \
+             the kit links to the guide of main"
         );
     }
     let report = refresh(&project.root, &project.package, &docs, options)?;
@@ -358,6 +483,13 @@ pub fn run(project: &Project, options: &Options) -> anyhow::Result<ExitCode> {
     } else {
         ExitCode::FAILURE
     })
+}
+
+/// The hint `rustcms upgrade` prints when the kit is for an older version than `now`.
+pub fn stale_hint(root: &Path, now: &semver::Version) -> Option<String> {
+    let agents = std::fs::read_to_string(root.join(AGENTS)).ok()?;
+    let kit = block_version(&agents)?;
+    (kit < *now).then(|| format!("rustcms agents   (AGENTS.md and the skills are for RustCMS {kit})"))
 }
 
 fn print_report(report: &Report, options: &Options, docs: &Docs) {
@@ -397,41 +529,50 @@ mod tests {
     fn lock(source: Option<&str>, version: &str) -> String {
         let source = source.map(|s| format!("source = \"{s}\"\n")).unwrap_or_default();
         format!(
-            "version = 4\n\n[[package]]\nname = \"rustcms\"\nversion = \"{version}\"\n{source}\n[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\n"
+            "version = 4\n\n[[package]]\nname = \"blog\"\nversion = \"0.1.0\"\ndependencies = [\"rustcms\", \"serde\"]\n\n[[package]]\nname = \"rustcms\"\nversion = \"{version}\"\n{source}\n[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\n"
         )
+    }
+
+    fn docs(source: Option<&str>, version: &str) -> Docs {
+        docs_from_lock(&lock(source, version), "blog").unwrap()
     }
 
     #[test]
     fn the_guide_follows_the_resolved_source() {
         let core = "git+https://github.com/irisvn/RustCMS-Core";
+        assert_eq!(docs(Some(&format!("{core}?tag=v0.16.0#abc")), "0.16.0"), Docs::Release(v("0.16.0")));
+        assert_eq!(docs(Some(&format!("{core}.git?tag=v0.16.0#abc")), "0.16.0"), Docs::Release(v("0.16.0")));
+        assert_eq!(docs(Some(&format!("{core}?tag=v0.16.0-rc.1#abc")), "0.16.0-rc.1"), Docs::Release(v("0.16.0-rc.1")));
+        assert_eq!(docs(Some(&format!("{core}?branch=main#abc")), "0.16.0"), Docs::Dev(v("0.16.0")));
+        assert_eq!(docs(Some(&format!("{core}?rev=abc#abc")), "0.16.0"), Docs::Dev(v("0.16.0")));
+        assert_eq!(docs(Some(&format!("{core}#abc")), "0.16.0"), Docs::Dev(v("0.16.0")));
+        // A tag that is not this version's, or a fork's tag: not the release guide.
+        assert_eq!(docs(Some(&format!("{core}?tag=mine#abc")), "0.16.0"), Docs::Dev(v("0.16.0")));
         assert_eq!(
-            docs_from_lock(&lock(Some(&format!("{core}?tag=v0.16.0#abc")), "0.16.0")).unwrap(),
+            docs(Some("git+https://github.com/someone/RustCMS-Core?tag=v0.16.0#abc"), "0.16.0"),
+            Docs::Dev(v("0.16.0"))
+        );
+        assert_eq!(docs(None, "0.16.0"), Docs::Dev(v("0.16.0")));
+        assert_eq!(
+            docs(Some("registry+https://github.com/rust-lang/crates.io-index"), "0.16.0"),
             Docs::Release(v("0.16.0"))
         );
-        assert_eq!(
-            docs_from_lock(&lock(Some(&format!("{core}?tag=v0.16.0-rc.1#abc")), "0.16.0-rc.1")).unwrap(),
-            Docs::Release(v("0.16.0-rc.1"))
+        assert!(docs_from_lock("version = 4\n", "blog").is_err(), "no rustcms package");
+    }
+
+    /// A workspace lock with two applications on two versions: each gets its own.
+    #[test]
+    fn the_application_s_own_edge_picks_the_package() {
+        let core = "git+https://github.com/irisvn/RustCMS-Core";
+        let lock = format!(
+            "version = 4\n\n[[package]]\nname = \"blog\"\nversion = \"0.1.0\"\ndependencies = [\"rustcms 0.16.0 ({core}?tag=v0.16.0#a)\"]\n\n\
+             [[package]]\nname = \"shop\"\nversion = \"0.1.0\"\ndependencies = [\"rustcms 0.17.0\"]\n\n\
+             [[package]]\nname = \"rustcms\"\nversion = \"0.16.0\"\nsource = \"{core}?tag=v0.16.0#a\"\n\n\
+             [[package]]\nname = \"rustcms\"\nversion = \"0.17.0\"\nsource = \"{core}?tag=v0.17.0#b\"\n"
         );
-        assert_eq!(
-            docs_from_lock(&lock(Some(&format!("{core}?branch=main#abc")), "0.16.0")).unwrap(),
-            Docs::Dev(v("0.16.0"))
-        );
-        assert_eq!(
-            docs_from_lock(&lock(Some(&format!("{core}?rev=abc#abc")), "0.16.0")).unwrap(),
-            Docs::Dev(v("0.16.0"))
-        );
-        assert_eq!(docs_from_lock(&lock(Some(&format!("{core}#abc")), "0.16.0")).unwrap(), Docs::Dev(v("0.16.0")));
-        // A tag that is not this version's (a fork's own tag): not the release guide.
-        assert_eq!(
-            docs_from_lock(&lock(Some(&format!("{core}?tag=mine#abc")), "0.16.0")).unwrap(),
-            Docs::Dev(v("0.16.0"))
-        );
-        assert_eq!(docs_from_lock(&lock(None, "0.16.0")).unwrap(), Docs::Dev(v("0.16.0")));
-        assert_eq!(
-            docs_from_lock(&lock(Some("registry+https://github.com/rust-lang/crates.io-index"), "0.16.0")).unwrap(),
-            Docs::Release(v("0.16.0"))
-        );
-        assert!(docs_from_lock("version = 4\n").is_err(), "no rustcms package");
+        assert_eq!(docs_from_lock(&lock, "blog").unwrap(), Docs::Release(v("0.16.0")));
+        assert_eq!(docs_from_lock(&lock, "shop").unwrap(), Docs::Release(v("0.17.0")));
+        assert!(docs_from_lock(&lock, "other").is_err(), "two candidates, no edge");
     }
 
     #[test]
@@ -464,7 +605,7 @@ mod tests {
             for forbidden in ["APP_KEY=", "base64:", "docs/core", "{{", "{%"] {
                 assert!(!text.contains(forbidden), "{path} contains {forbidden}");
             }
-            for url in text.split_whitespace().filter(|w| w.contains("irisvn.github.io/RustCMS/")) {
+            for url in text.split_whitespace().filter(|w| w.contains("irisvn.github.io/RustCMS/") && !w.contains('<')) {
                 assert!(url.contains("/RustCMS/v/0.16.0/"), "{path}: {url}");
             }
             if let Some(skill) = path.strip_prefix(".claude/skills/") {
@@ -490,12 +631,21 @@ mod tests {
             "rustcms::migration",
             "xact_lock",
             "db_test!",
+            "create_table",
+            "lock_exclusive",
+            "parents",
+            "createRoot",
+            "LiveSession",
+            "socket.authorize()",
             "two weeks",
+            "owner's approval",
         ] {
             assert!(agents.contains(rule), "AGENTS.md lacks the rule on {rule}");
         }
         let old = render_kit("blog", &Docs::Release(v("0.15.0"))).unwrap();
         assert!(!old["AGENTS.md"].contains("llms.txt"), "no Markdown before it existed");
+        let older = refresh(app().path(), "blog", &Docs::Release(v("0.14.1")), &OPTS);
+        assert!(older.unwrap_err().to_string().contains("rustcms upgrade"), "older than the kit");
         let dev = render_kit("blog", &Docs::Dev(v("0.16.0"))).unwrap();
         assert!(dev["AGENTS.md"].contains("/RustCMS/dev/") && dev["AGENTS.md"].contains("local checkout"));
     }
@@ -606,11 +756,13 @@ mod tests {
         for (text, reason) in [
             ("# Ours\n", "no RustCMS block"),
             (
-                "<!-- rustcms:agents:begin v1 -->\n<!-- rustcms:agents:begin v1 -->\n<!-- rustcms:agents:end -->\n",
+                "<!-- rustcms:agents:begin v1.0.0 -->\n<!-- rustcms:agents:begin v1.0.0 -->\n<!-- rustcms:agents:end -->\n",
                 "2 begin",
             ),
-            ("<!-- rustcms:agents:begin v1 -->\n", "1 begin and 0 end"),
-            ("<!-- rustcms:agents:end -->\n<!-- rustcms:agents:begin v1 -->\n", "before its begin"),
+            ("<!-- rustcms:agents:begin v1.0.0 -->\n", "1 begin and 0 end"),
+            ("<!-- rustcms:agents:end -->\n<!-- rustcms:agents:begin v1.0.0 -->\n", "before its begin"),
+            ("<!-- rustcms:agents:beginning nonsense\n", "not a valid marker"),
+            ("<!-- rustcms:agents:begin v1 -->\n<!-- rustcms:agents:end -->\n", "not a valid marker"),
         ] {
             let dir = app();
             std::fs::write(dir.path().join(AGENTS), text).unwrap();
@@ -665,5 +817,71 @@ mod tests {
         let kit = render_kit("blog", &Docs::Release(v("0.16.0"))).unwrap();
         assert_eq!(block_version(&kit["AGENTS.md"]), Some(v("0.16.0")));
         assert_eq!(block_version("# none\n"), None);
+    }
+
+    /// Markers shown in a code fence are examples, not the block.
+    #[test]
+    fn markers_in_code_fences_are_examples() {
+        let dir = app();
+        let root = dir.path();
+        refresh(root, "blog", &Docs::Release(v("0.16.0")), &OPTS).unwrap();
+        let example = "\n```md\n<!-- rustcms:agents:begin v9.9.9 -->\n<!-- rustcms:agents:end -->\n```\n";
+        let text = format!("{}{example}", read(root, AGENTS));
+        std::fs::write(root.join(AGENTS), &text).unwrap();
+        let report = refresh(root, "blog", &Docs::Release(v("0.17.0")), &OPTS).unwrap();
+        assert!(report.refused.is_empty(), "{report:?}");
+        let after = read(root, AGENTS);
+        assert!(after.contains("begin v0.17.0") && after.ends_with(example), "{after}");
+    }
+
+    #[test]
+    fn line_endings_are_not_edits() {
+        let dir = app();
+        let root = dir.path();
+        refresh(root, "blog", &Docs::Release(v("0.16.0")), &OPTS).unwrap();
+        for rel in [AGENTS, ".claude/skills/rustcms-api/SKILL.md"] {
+            std::fs::write(root.join(rel), read(root, rel).replace('\n', "\r\n")).unwrap();
+        }
+        let report = refresh(root, "blog", &Docs::Release(v("0.16.0")), &OPTS).unwrap();
+        assert!(report.conflicts.is_empty() && report.written.is_empty(), "{report:?}");
+        let report = refresh(root, "blog", &Docs::Release(v("0.17.0")), &OPTS).unwrap();
+        assert!(report.conflicts.is_empty(), "{report:?}");
+        let agents = read(root, AGENTS);
+        assert!(agents.contains("begin v0.17.0") && !agents.replace("\r\n", "").contains('\n'), "CRLF kept");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn never_writes_through_a_symbolic_link() {
+        let outside = app();
+        let target = outside.path().join("victim.txt");
+        std::fs::write(&target, "precious").unwrap();
+        for link in [STATE, ".claude"] {
+            let dir = app();
+            let at = dir.path().join(link);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink(if link == STATE { target.clone() } else { outside.path().to_path_buf() }, &at)
+                .unwrap();
+            let err = refresh(dir.path(), "blog", &Docs::Release(v("0.16.0")), &OPTS).unwrap_err();
+            assert!(err.to_string().contains("symbolic link"), "{link}: {err}");
+            assert_eq!(std::fs::read_to_string(&target).unwrap(), "precious");
+            assert!(!outside.path().join("skills").exists());
+        }
+    }
+
+    #[test]
+    fn the_diff_follows_the_order_of_lines() {
+        let changes = diff("a\nb\n", "b\na\n");
+        assert_eq!(changes.len(), 2, "a moved line shows: {changes:?}");
+        assert_eq!(diff("x\nx\n", "x\n"), vec!["- x".to_owned()]);
+        assert!(diff("same\n", "same\n").is_empty());
+    }
+
+    #[test]
+    fn upgrade_hints_at_a_stale_kit() {
+        let dir = app();
+        refresh(dir.path(), "blog", &Docs::Release(v("0.16.0")), &OPTS).unwrap();
+        assert!(stale_hint(dir.path(), &v("0.17.0")).unwrap().contains("0.16.0"));
+        assert!(stale_hint(dir.path(), &v("0.16.0")).is_none());
     }
 }

@@ -12,9 +12,11 @@ description: Add or change an admin resource (list, form, record page, actions) 
    `--belongs-to category_id=categories` for each foreign key.
 3. Declare only the columns the panel may show or write: an undeclared column
    never leaves the server.
-4. Who may do what: a policy (`rustcms make:policy PostPolicy`) and the
-   resource's `scope()` for per-record visibility. Both are enforced on every
-   path, relationships and actions included.
+4. Who may do what: by default the permissions `posts.*`
+   (`PermissionPolicy`). For more, `rustcms make:policy PostPolicy`, then
+   attach it in the resource (`fn policy()`, as the command prints: it is not
+   attached for you). Per-record visibility: the resource's `scope()`. Both
+   are enforced on every path, relationships and actions included.
 5. Test it with `rustcms make:test PostAdminTest`: a permitted user succeeds,
    a user without the permission is refused, a record outside the scope is not
    found.
@@ -25,4 +27,5 @@ Read:
   actions: https://irisvn.github.io/RustCMS/dev/admin/actions.html
 - Relationships: https://irisvn.github.io/RustCMS/dev/admin/relationships.html
 - Authorization in the panel: https://irisvn.github.io/RustCMS/dev/admin/authorization.html
+- Writes that lock a parent: https://irisvn.github.io/RustCMS/dev/admin/resources.html#parent-locks
 - Secrets in a form: https://irisvn.github.io/RustCMS/dev/digging-deeper/encryption.html

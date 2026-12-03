@@ -21,13 +21,15 @@ git add AGENTS.md CLAUDE.md .claude .rustcms
 | File | Holds |
 |---|---|
 | `AGENTS.md` | the commands, the generators, the layout and the rules that keep the application safe, between two markers; your own notes above or below them |
-| `CLAUDE.md` | `@AGENTS.md` (Claude Code reads it) and your notes; never changed once it exists |
+| `CLAUDE.md` | `@AGENTS.md` (Claude Code reads it) and your notes; once it exists, only the `@AGENTS.md` line is ever added back |
 | `.claude/skills/rustcms-*/SKILL.md` | one guide per task: `resource`, `api`, `database`, `jobs`, `extension`, `upgrade` |
 | `.rustcms/agents.json` | the checksums of the files as installed, to tell your edits apart (commit it) |
 
-The links go to the guide of the version in your `Cargo.lock`: a release tag
-gives `/v/X.Y.Z/`; a branch, a revision or a local checkout gives the guide of
-`main` (`/dev/`), and the kit says so. Nothing secret is written into the kit:
+The links go to the guide of the version in your `Cargo.lock` (the `rustcms`
+your application depends on, in a workspace too): a release tag of
+RustCMS-Core gives `/v/X.Y.Z/`; a branch, a revision, a local checkout or
+another repository gives the guide of `main` (`/dev/`), and the kit says so.
+The kit needs RustCMS 0.15.0 or later. Nothing secret is written into the kit:
 no key, no credential, no path of your machine.
 
 ## The guide as Markdown
@@ -37,9 +39,9 @@ tools:
 
 | URL | Holds |
 |---|---|
-| `…/v/X.Y.Z/llms.txt` | every page in reading order, with its summary and the URL of its Markdown |
+| `…/v/X.Y.Z/llms.txt` | the pages of the guide's navigation in reading order, with a summary and the URL of each page's Markdown |
 | `…/v/X.Y.Z/md/<page>.md` | one page; the code samples are included, links and images are absolute URLs of that version |
-| `…/v/X.Y.Z/llms-full.txt` | every page in one file |
+| `…/v/X.Y.Z/llms-full.txt` | those pages in one file |
 
 Releases up to 0.15.0 have no Markdown copy: the kit of such a version points
 at its HTML pages.
@@ -62,8 +64,11 @@ A file or block you edited is kept and reported; the command then exits with
 an error so a script notices. Compare it with the new version, merge what you
 want, and run `rustcms agents --force` if the new one should win.
 
-An `AGENTS.md` without the markers, or with them duplicated or out of order, is
-left alone with the reason; the other files are still refreshed. Without
+An `AGENTS.md` without the markers, or with them duplicated, out of order or
+malformed, is left alone with the reason; the other files are still
+refreshed. Markers count only as whole lines outside code blocks, so an
+example in your notes is not mistaken for the block. Line endings do not count
+as edits, and the kit is never written through a symbolic link. Without
 `.rustcms/agents.json` (deleted, or never committed), every existing file that
 differs from this version counts as edited.
 

@@ -20,8 +20,11 @@ and an application may use a release tag, a branch or a local checkout.
    runs in `npm run build`, next to the HTML of the same build: `md/<page>.md`
    (snippet imports resolved with the same region logic as `check-snippets`,
    links and images made absolute URLs of that version, `{#id}` removed, the
-   home page turned into contents), `llms.txt` (sidebar order, one-line
-   summaries) and `llms-full.txt`. Anchors are kept as written: `check-site`
+   home page turned into contents), `llms.txt` (the sidebar's pages in order,
+   one-line summaries) and `llms-full.txt`. Code fences, indented code,
+   code spans, link titles, angle and parenthesized destinations, reference
+   definitions and HTML `href`/`src` are parsed, not matched by a regex; the
+   sidebar is loaded as data. Anchors are kept as written: `check-site`
    validates them on the HTML.
 2. **The kit**, in `crates/rustcms-cli/templates/agents`: `AGENTS.md` (commands,
    generators, layout, the rules that keep an application safe), `CLAUDE.md`
@@ -31,14 +34,18 @@ and an application may use a release tag, a branch or a local checkout.
    The render context holds the application's name, the version and the guide's
    URL only.
 3. **The guide of the application's version**: `rustcms agents` reads the
-   `rustcms` package in the lockfile Cargo uses for the application: a tag
-   `vX.Y.Z` of that version (or a registry version) → `/v/X.Y.Z/`; a branch,
-   a revision or a path → `/dev/` with a warning. `rustcms new` uses the
+   `rustcms` package the application depends on (its edge in the lockfile
+   Cargo uses, a workspace's too): a tag `vX.Y.Z` of that version on
+   RustCMS-Core (or a registry version) → `/v/X.Y.Z/`; a branch, a revision,
+   a path or another repository → `/dev/` with a warning. Versions before
+   0.15.0 are refused (the kit's text would not be true for them). `rustcms new` uses the
    command's version (`/dev/` for `--rustcms-path` and `--in-workspace`).
 4. **Never overwrite the developer's edits**: `.rustcms/agents.json` records
    the checksum of each file as installed (for `AGENTS.md`, of the block
    between `<!-- rustcms:agents:begin vX.Y.Z -->` and
-   `<!-- rustcms:agents:end -->` only, so notes outside it stay). A refresh
+   `<!-- rustcms:agents:end -->` only, whole lines outside code fences, so
+   notes outside it stay; line endings normalized). Files are written
+   atomically and never through a symbolic link. A refresh
    replaces only what is unchanged since it was installed; edited files are
    kept and reported (`--force` replaces them after printing the diff);
    bad markers are refused; a missing state file makes every differing file

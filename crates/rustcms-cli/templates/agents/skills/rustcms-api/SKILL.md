@@ -11,8 +11,10 @@ description: Add or change a JSON API endpoint in this RustCMS application (rout
    `Access::authenticated`, `Access::can("posts.view")`): it is checked before
    any extractor reads the request. Never authorize inside a handler after
    reading the body.
-3. Read the body with `Validated<T>`, lists with `Pagination`; limit abuse
-   with `Throttle<N>`.
+3. Read the body with `Validated<T>`, lists with `Pagination`. Limit abuse
+   with `Throttle<N>` on routes with `Access::authenticated()` or
+   `Access::can(…)`, before the body extractor: it needs a token (a public
+   route would answer 401).
 4. The JSON resource lists exactly the fields to return: never serialize a
    whole model, never an `Encrypted<T>` column. 64-bit integers and decimals
    are strings on the wire.

@@ -11,15 +11,20 @@ description: Add or change tables, columns, models, seeders or factories in this
 2. Write migrations with the `rustcms::migration` helpers (`create_table`, …):
    they run again cleanly on MySQL, where DDL is not transactional.
 3. `rustcms migrate`, then `rustcms migrate:status` to check.
-4. Two writers that must not race: lock with `rustcms::db::xact_lock` as the
-   first statement of the transaction; never a database-specific lock.
+4. Two writers that must not race: inside `begin_write`, lock the row the rule
+   is about with `lock_exclusive()` (a parent, an account, a counter row made
+   for the purpose); parents before children, keys in key order. Never a
+   database-specific lock, never `rustcms::db::xact_lock` (on MySQL it only
+   knows the framework's names).
 5. Seed data: `rustcms make:seeder PostSeeder`; test data:
    `rustcms make:factory Post`.
 6. Tests use `rustcms_testing::db_test!` so they run on all three databases
-   (`RUSTCMS_TEST_PG`, `RUSTCMS_TEST_MYSQL`).
+   (`RUSTCMS_TEST_PG`, `RUSTCMS_TEST_MYSQL`); a table built from an entity
+   goes through `rustcms_testing::create_table`.
 
 Read:
 - Database and migrations: {{ docs }}basics/database.html
 - MySQL specifics: {{ docs }}basics/database.html#mysql
+- Locks: {{ docs }}basics/database.html#transactions-and-locks
 - Testing: {{ docs }}basics/testing.html
 - Schema of the framework's tables: {{ docs }}reference/database-schema.html

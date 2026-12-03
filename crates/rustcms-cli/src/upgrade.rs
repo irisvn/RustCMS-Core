@@ -35,6 +35,9 @@ fn run_with(project: &Project, options: &Options, cargo: &dyn Fn() -> Command) -
     let before = std::fs::read_to_string(&manifest_path)?;
     let Some(after) = upgraded(&before, &release::tag(), options.force)? else {
         println!("{} already uses RustCMS {}", project.package, release::VERSION);
+        if let Some(hint) = stale_kit(project) {
+            println!("Next: {hint}");
+        }
         return Ok(ExitCode::SUCCESS);
     };
     print_changes(&before, &after);
@@ -62,14 +65,15 @@ fn run_with(project: &Project, options: &Options, cargo: &dyn Fn() -> Command) -
     println!("  read {}/v/{}/upgrade.html", release::PAGES, release::VERSION);
     println!("  rustcms migrate && cargo test");
     println!("  commit Cargo.toml and Cargo.lock together");
-    // A kit for AI agents written for an older version.
-    let agents = std::fs::read_to_string(project.root.join("AGENTS.md")).unwrap_or_default();
-    if let Some(kit) = crate::agents::block_version(&agents)
-        && semver::Version::parse(release::VERSION).is_ok_and(|now| kit < now)
-    {
-        println!("  rustcms agents   (AGENTS.md and the skills are for RustCMS {kit})");
+    if let Some(hint) = stale_kit(project) {
+        println!("  {hint}");
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// A kit for AI agents written for an older version than this command's.
+fn stale_kit(project: &Project) -> Option<String> {
+    crate::agents::stale_hint(&project.root, &semver::Version::parse(release::VERSION).ok()?)
 }
 
 fn ignore_missing(err: std::io::Error) -> std::io::Result<()> {
