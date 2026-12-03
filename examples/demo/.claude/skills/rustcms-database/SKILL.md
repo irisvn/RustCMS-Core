@@ -3,7 +3,7 @@ name: rustcms-database
 description: Add or change tables, columns, models, seeders or factories in this RustCMS application, on SQLite, PostgreSQL and MySQL. Use when the user asks for a schema change, a new model, seed data or a transaction that must not race.
 ---
 
-# Database (RustCMS 0.16.0)
+# Database (RustCMS 0.17.0)
 
 1. A new table: `rustcms make:model Post -m`. A change to an existing one:
    `rustcms make:migration add_slug_to_posts`. Never edit a migration that has

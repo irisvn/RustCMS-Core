@@ -3,7 +3,7 @@ name: rustcms-api
 description: Add or change a JSON API endpoint in this RustCMS application (routes, controllers, validation, JSON resources, API tokens). Use when the user asks for an API route or a change to what the API returns or accepts.
 ---
 
-# JSON API (RustCMS 0.16.0)
+# JSON API (RustCMS 0.17.0)
 
 1. `rustcms make:api Post` writes a controller, a JSON resource and the list
    and show routes in `src/routes/api.rs`.

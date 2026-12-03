@@ -3,7 +3,7 @@ name: rustcms-resource
 description: Add or change an admin resource (list, form, record page, actions) for a model in this RustCMS application. Use when the user asks for a new admin screen, field, filter, column, action or relationship in the admin panel.
 ---
 
-# Admin resource (RustCMS 0.16.0)
+# Admin resource (RustCMS 0.17.0)
 
 1. The model exists in `src/models` (otherwise `rustcms make:model Post -m`,
    then edit the migration and run `rustcms migrate`).
