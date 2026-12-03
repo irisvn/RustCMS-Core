@@ -56,6 +56,7 @@ impl Root {
 /// parent's handle: a component must be, not followed, the directory opened
 /// (same device and inode), so no link swapped in anywhere along the path,
 /// even for a moment, is kept.
+#[cfg(unix)]
 fn open_directory(path: &Path) -> Option<cap_std::fs::Dir> {
     use std::path::Component;
     let mut dir = cap_std::fs::Dir::open_ambient_dir("/", cap_std::ambient_authority()).ok()?;
@@ -65,15 +66,9 @@ fn open_directory(path: &Path) -> Option<cap_std::fs::Dir> {
             Component::Normal(name) => {
                 let next = dir.open_dir(name).ok()?;
                 let (opened, named) = (next.dir_metadata().ok()?, dir.symlink_metadata(name).ok()?);
-                if !opened.is_dir() || !named.is_dir() {
+                use cap_std::fs::MetadataExt as _;
+                if !opened.is_dir() || !named.is_dir() || (named.dev(), named.ino()) != (opened.dev(), opened.ino()) {
                     return None;
-                }
-                #[cfg(unix)]
-                {
-                    use cap_std::fs::MetadataExt as _;
-                    if (named.dev(), named.ino()) != (opened.dev(), opened.ino()) {
-                        return None;
-                    }
                 }
                 dir = next;
             }
@@ -81,6 +76,13 @@ fn open_directory(path: &Path) -> Option<cap_std::fs::Dir> {
         }
     }
     Some(dir)
+}
+
+/// Elsewhere (Windows: a drive or UNC prefix, no device and inode to
+/// compare) the directory is opened directly; reads still stay under it.
+#[cfg(not(unix))]
+fn open_directory(path: &Path) -> Option<cap_std::fs::Dir> {
+    cap_std::fs::Dir::open_ambient_dir(path, cap_std::ambient_authority()).ok()
 }
 
 /// The canonical directories source may be read from.

@@ -251,3 +251,11 @@ the old dev/ino check pass); a panic gets no location once any panic with its
 message happened outside a request, even before this request (a `JoinError`
 kept from earlier can be resumed). Fifth round: the review loop stops here;
 CI on the draft PR is the next gate.
+
+## Codex check of the round-5 fixes (1965ea4)
+
+Run with the owner's approval after the loop's cap: the Unix component walk
+and `Context::complete` are clean. One finding, fixed: on Windows a canonical
+path starts with a drive or UNC prefix, so the walk opened no root; there
+(no device and inode to compare) the root is opened directly, reads still
+going through its handle.
