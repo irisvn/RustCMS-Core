@@ -3,6 +3,7 @@
 // region's code as VitePress shows it.
 import { dirname, join, resolve } from 'node:path'
 import MarkdownIt from 'markdown-it'
+import container from 'markdown-it-container'
 
 // VitePress 1.6.4's `findRegion` (node/chunk-*.js), ported as is: the first start
 // marker of any known syntax, then the first end marker of the same syntax.
@@ -50,15 +51,22 @@ md.block.ruler.before('fence', 'snippet', (state, startLine, endLine, silent) =>
   token.map = [startLine, startLine + 1]
   return true
 })
+// VitePress 1.6.4's containers, registered after the snippet rule as it does:
+// a container ends the blocks inside it (a fence left open, say).
+for (const name of ['tip', 'info', 'warning', 'danger', 'details', 'v-pre', 'raw', 'code-group']) md.use(container, name)
 // VitePress 1.6.4's `rawPathRegexp`.
 const RAW_PATH = /^(.+?(?:(?:\.([a-z0-9]+))?))(?:(#[\w-]+))?(?: ?(?:{(\d+(?:[,-]\d+)*)? ?(\S+)? ?(\S+)?}))? ?(?:\[(.+)\])?$/
 
 // The tokens of a page and, by line index: the lines of code blocks (`code`)
 // and the snippet imports (`imports`: { prefix, file, raw, region, lang, label },
-// `prefix` being what precedes `<<<` on its line: list indentation, `> `).
+// `prefix` being what precedes `<<<` on its line: list indentation, `> `, a
+// list marker; `continuation` the same with list markers turned to spaces).
+// Front matter is masked first (its lines kept, emptied), as VitePress drops it.
 export function parse(text, page, root) {
-  const tokens = md.parse(text, {})
   const source = text.split('\n')
+  const front = /^---\n[\s\S]*?\n---(?:\n|$)/.exec(text)
+  if (front) text = text.replace(front[0], front[0].replace(/[^\n]/g, ''))
+  const tokens = md.parse(text, {})
   const code = new Set()
   const imports = new Map()
   for (const t of tokens) {
@@ -70,6 +78,7 @@ export function parse(text, page, root) {
       const file = raw.startsWith('@') ? join(root, raw.slice(1).trim()) : resolve(dirname(page), raw)
       imports.set(t.map[0], {
         prefix: line.slice(0, line.indexOf('<<<')),
+        continuation: line.slice(0, line.indexOf('<<<')).replace(/[-*+]|\d+[.)]/g, (m) => ' '.repeat(m.length)),
         file,
         raw,
         region: region.slice(1) || null,

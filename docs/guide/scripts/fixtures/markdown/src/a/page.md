@@ -40,6 +40,16 @@ Code spanning lines: `x
 Back at the margin: [B again](../b.md).
 
 <img alt="x src=missing.md" src="/img/shot.webp">
+<img alt="x > y" src="/img/shot.webp">
+
+- <<< @/../code.rs#shown
+
+::: tip
+```md
+[in a container fence](absent.md)
+:::
+
+<<< @/../code.rs#shown{rust} [after the container]
 
 1. A step:
 

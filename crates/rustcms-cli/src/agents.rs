@@ -217,8 +217,9 @@ fn prose_lines(text: &str) -> Vec<(usize, &str)> {
     for line in text.split_inclusive('\n') {
         let start = offset;
         offset += line.len();
-        let content = start + (line.len() - line.trim_start().len());
-        if !line.trim().is_empty() && !code.iter().any(|r| r.contains(&content)) {
+        // Code if any of it is (in a quote, the block starts after `> `).
+        let end = start + line.trim_end_matches(['\n', '\r']).len();
+        if !line.trim().is_empty() && !code.iter().any(|r| r.start < end && start < r.end) {
             out.push((start, line));
         }
     }
@@ -914,6 +915,8 @@ mod tests {
         assert!(lines("    ```\n    code\n\n@AGENTS.md\n").contains(&IMPORT.to_owned()), "backticks in indented code");
         assert!(lines("> ```\n> code\n\n@AGENTS.md\n").contains(&IMPORT.to_owned()), "fence ended by its quote");
         assert!(!lines("- ```\n  @AGENTS.md\n  ```\n").contains(&IMPORT.to_owned()), "fence in a list");
+        assert!(!lines("> Quote\n>\n>     @AGENTS.md\n").contains(&IMPORT.to_owned()), "indented code in a quote");
+        assert!(block(">     <!-- rustcms:agents:end -->\n").unwrap().is_none(), "a quoted example is not a marker");
         let kit = render_kit("blog", &Docs::Release(v("0.16.0"))).unwrap();
         let notes = format!("# Notes\n\n    ```\n    an example\n\n> ```\n> quoted\n\n{}", kit[AGENTS]);
         assert!(block(&notes).unwrap().is_some(), "the block is found after both");

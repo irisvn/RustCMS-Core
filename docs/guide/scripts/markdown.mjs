@@ -188,7 +188,7 @@ export function rewriteProse(text, fix) {
       continue
     }
     if (c === '<') {
-      const tag = /^<(?:a|img|source)\b[^>]*>/i.exec(text.slice(i))
+      const tag = /^<(?:a|img|source)\b(?:[^>"']|"[^"]*"|'[^']*')*>/i.exec(text.slice(i))
       if (tag) {
         result += rewriteTag(tag[0], fix)
         i += tag[0].length
@@ -240,9 +240,10 @@ export function convert(page, text) {
       const lang = imp.lang ?? LANG[extname(imp.file).slice(1)] ?? ''
       // Inside a list item or a quote the block keeps what precedes `<<<`.
       const fence = code.some((l) => l.includes('```')) ? '````' : '```'
-      const lead = imp.prefix
+      // The first line keeps a list marker; the next ones continue the item.
+      const lead = imp.continuation
       const blank = lead.replace(/[ \t]+$/, '')
-      output.push(lead + fence + lang + (imp.label ? ` [${imp.label}]` : ''),
+      output.push(imp.prefix + fence + lang + (imp.label ? ` [${imp.label}]` : ''),
         ...dedent(code).map((l) => (l ? lead + l : blank)), lead + fence)
       continue
     }
