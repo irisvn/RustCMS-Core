@@ -131,7 +131,7 @@ export const vi: Record<keyof typeof en, string> = {
   "state.debugCauses": "Nguyên nhân:",
   "state.copyDebug": "Sao chép dạng Markdown",
   "state.copiedDebug": "Đã sao chép",
-  "state.copyDebugFailed": "Không sao chép được: trình duyệt từ chối",
+  "state.copyDebugFailed": "Không sao chép được: hãy chọn đoạn bên dưới",
   "state.pageNotFound": "Không tìm thấy trang",
   "state.outdated": "Giao diện admin cũ hơn server; hãy cập nhật để dùng đủ tính năng.",
   "state.outdatedReadOnly": "Tạm thời không sửa được cho tới khi cập nhật.",

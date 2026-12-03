@@ -283,7 +283,9 @@ async fn a_database_error_through_the_question_mark() {
 async fn a_tunnel_or_a_rebound_name_gets_the_usual_answer() {
     let app = app(true, "local").await;
     // ngrok, cloudflared…: the peer is 127.0.0.1 but the request comes from elsewhere.
-    for header in ["x-forwarded-for", "forwarded", "x-real-ip", "cf-connecting-ip", "x-forwarded-host"] {
+    for header in
+        ["x-forwarded-for", "forwarded", "x-real-ip", "cf-connecting-ip", "x-forwarded-host", "x-forwarded-port", "via"]
+    {
         let mut request = fetch("/posts/1/fail");
         request.headers_mut().insert(header, "203.0.113.9".parse().unwrap());
         assert_eq!(text(&from(&app, LOCAL, request).await), PLAIN, "{header}");
@@ -340,11 +342,32 @@ fn panics() -> Router<AppState> {
                 twice()
             }),
         )
+        .route(
+            "/caught-then-other",
+            get(|| async {
+                // A panic caught inside the handler, then another one.
+                let _ = std::panic::catch_unwind(|| panic!("first"));
+                second()
+            }),
+        )
+        .route(
+            "/resumed",
+            get(|| async {
+                // A caught, B (same message) caught, A resumed: ambiguous.
+                let a = std::panic::catch_unwind(|| panic!("same")).unwrap_err();
+                let _b = std::panic::catch_unwind(|| panic!("same"));
+                std::panic::resume_unwind(a)
+            }),
+        )
         .route("/not-a-string", get(|| async { not_a_string() }))
 }
 
 fn twice() -> &'static str {
-    panic!("twice") // SECOND PANIC
+    panic!("twice")
+}
+
+fn second() -> &'static str {
+    panic!("second") // SECOND PANIC
 }
 
 fn not_a_string() -> &'static str {
@@ -373,10 +396,18 @@ async fn nested_app() -> TestApp {
 #[tokio::test]
 async fn each_panic_is_its_own_in_nested_routers() {
     let app = nested_app().await;
-    let body: Value = serde_json::from_slice(&from(&app, LOCAL, fetch("/nested/same-message")).await.body).unwrap();
-    assert_eq!(body["debug"]["message"], "twice");
+    let body: Value =
+        serde_json::from_slice(&from(&app, LOCAL, fetch("/nested/caught-then-other")).await.body).unwrap();
+    assert_eq!(body["debug"]["message"], "second");
     let location = body["debug"]["location"].as_str().unwrap_or_default().to_owned();
     assert!(location.ends_with(&format!(":{}", line_of("// SECOND PANIC"))), "{body}");
+
+    // Two panics with the panic's message: which one is unknown, so no location.
+    for path in ["/nested/same-message", "/nested/resumed"] {
+        let body: Value = serde_json::from_slice(&from(&app, LOCAL, fetch(path)).await.body).unwrap();
+        assert_eq!(body["debug"]["panic"], true, "{path}");
+        assert!(body["debug"]["location"].is_null(), "{path}: {body}");
+    }
 
     let body: Value = serde_json::from_slice(&from(&app, LOCAL, fetch("/nested/not-a-string")).await.body).unwrap();
     assert_eq!(body["debug"]["message"], "(a panic without a message)");

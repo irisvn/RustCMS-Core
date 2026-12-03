@@ -62,13 +62,28 @@ function CopyDebug({ text }: { text: string }) {
   const t = useT();
   const [copied, setCopied] = useState<boolean | null>(null);
   const copy = () => {
-    navigator.clipboard.writeText(text).then(() => setCopied(true), () => setCopied(false));
+    // Absent outside a secure context (an http host other than localhost).
+    const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
+    if (!clipboard || typeof clipboard.writeText !== "function") {
+      setCopied(false);
+      return;
+    }
+    clipboard.writeText(text).then(() => setCopied(true), () => setCopied(false));
   };
   return (
-    <div className="-mt-8 flex justify-center pb-8">
+    <div className="-mt-8 flex flex-col items-center gap-3 px-6 pb-8">
       <Button type="button" size="sm" variant="outline" onClick={copy}>
         {copied === null ? t("state.copyDebug") : copied ? t("state.copiedDebug") : t("state.copyDebugFailed")}
       </Button>
+      {copied === false && (
+        <textarea
+          readOnly
+          aria-label={t("state.copyDebug")}
+          className="h-48 w-full max-w-3xl rounded-md border bg-muted/40 p-3 font-mono text-xs"
+          value={text}
+          onFocus={(event) => event.currentTarget.select()}
+        />
+      )}
     </div>
   );
 }

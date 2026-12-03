@@ -104,23 +104,24 @@ fn shown(path: &Path, root: &Root) -> String {
     relative.display().to_string()
 }
 
-/// At most [`MAX_SOURCE`] bytes of a regular file, opened without following
-/// a link and without waiting on a FIFO (the file may have been swapped since
-/// it was resolved).
-fn read(path: &Path) -> Option<String> {
-    let mut options = std::fs::OpenOptions::new();
+/// At most [`MAX_SOURCE`] bytes of a regular file, opened under its root
+/// with `cap-std` (no `..`, no link leaving the root, whatever happened to
+/// the directories since the file was resolved), the last component without
+/// following a link and without waiting on a FIFO.
+fn read(path: &Path, root: &Root) -> Option<String> {
+    use cap_std::fs::OpenOptionsExt as _;
+    let relative = path.strip_prefix(&root.path).ok()?;
+    let dir = cap_std::fs::Dir::open_ambient_dir(&root.path, cap_std::ambient_authority()).ok()?;
+    let mut options = cap_std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    let file = options.open(path).ok()?;
+    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let file = dir.open_with(relative, &options).ok()?;
     if !file.metadata().ok()?.is_file() {
         return None;
     }
     let mut bytes = Vec::new();
-    file.take(MAX_SOURCE).read_to_end(&mut bytes).ok()?;
+    file.into_std().take(MAX_SOURCE).read_to_end(&mut bytes).ok()?;
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
@@ -142,7 +143,7 @@ fn application(path: &Path) -> bool {
 }
 
 fn found(title: &'static str, path: &Path, root: &Root, line: u32) -> Found {
-    let source = read(path).filter(|s| line > 0 && line as usize <= s.lines().count());
+    let source = read(path, root).filter(|s| line > 0 && line as usize <= s.lines().count());
     Found { title, path: shown(path, root), line, source }
 }
 
@@ -245,7 +246,26 @@ mod tests {
         let fifo = dir.path().join("pipe.rs");
         assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
         assert!(resolve(fifo.to_str().unwrap()).is_none(), "not a regular file");
-        assert!(read(&fifo).is_none(), "opened without blocking, refused");
+        let root = Root { path: dir.path().canonicalize().unwrap(), registry: false };
+        assert!(read(&root.path.join("pipe.rs"), &root).is_none(), "opened without blocking, refused");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_directory_swapped_for_a_link_after_resolving_is_not_followed() {
+        // Resolved while `src` was a directory; read after it became a link
+        // to a directory outside the root.
+        let root_dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("lib.rs"), "SECRET").unwrap();
+        let root = Root { path: root_dir.path().canonicalize().unwrap(), registry: false };
+        std::fs::create_dir(root.path.join("src")).unwrap();
+        std::fs::write(root.path.join("src/lib.rs"), "fn main() {}").unwrap();
+        let resolved = root.path.join("src/lib.rs");
+        assert_eq!(read(&resolved, &root).as_deref(), Some("fn main() {}"));
+        std::fs::remove_dir_all(root.path.join("src")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.path.join("src")).unwrap();
+        assert_eq!(read(&resolved, &root), None, "the link leaves the root");
     }
 
     #[test]

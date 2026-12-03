@@ -214,3 +214,12 @@ Asked for a "Copy as Markdown" button to send the error to an AI assistant:
 on the page (one constant script allowed by its hash; the report escaped in a
 `<textarea>`) and on the panel's error state (`debugMarkdown`). Approved the
 look ("oke").
+
+## Codex verify round 2 (d7843b5)
+
+Five findings, all fixed: `Via` and every `X-Forwarded-*` refuse the page;
+source opened through `cap-std` under its root (a directory swapped for a
+link after resolving is not followed); a panic's location only when exactly
+one panic of the request had its message (caught-then-resumed panics get
+none); the panel's Copy works without a clipboard API (text shown to copy by
+hand); the page's fallback shows the report when the clipboard is refused.

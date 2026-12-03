@@ -20,7 +20,7 @@ so a forgotten value in production must stay harmless.
    host (one `Host`, agreeing with the URI's authority, no user info, a
    numeric port; `localhost`, `*.localhost`, a loopback address, or
    `app.url`'s host: against DNS rebinding) and carries no proxy header at
-   all, even from a trusted proxy (a tunnel or local proxy forwards the
+   all (`Forwarded`, `Via`, any `X-Forwarded-*`, `X-Real-IP`, …), even from a trusted proxy (a tunnel or local proxy forwards the
    Internet from 127.0.0.1). With
    `debug` in `production`, `serve` logs a warning and ignores it. Remote
    debugging is not offered.
@@ -30,6 +30,8 @@ so a forgotten value in production must stay harmless.
    request that may see the page a context; a layer inside the panic catcher
    makes it current while the request's service is called and polled, and a
    panic hook (installed once, chaining) writes the panic's location there.
+   A panic gets a location only when exactly one panic of the request had
+   its message (caught, then resumed: no location rather than a wrong one).
    The matched route is written there too, so both survive unwinding. Nothing
    is cut before `redact`: the report bounds messages and causes.
 3. **Rendering.** `AppError::into_response` puts a `Report` in the response's
@@ -47,8 +49,9 @@ so a forgotten value in production must stay harmless.
    body; source read only from regular `.rs` files under fixed canonical
    roots (the current directory when it is a Cargo project, never `/` or
    `$HOME`; rustcms's workspace; Cargo's registry and git checkouts), the
-   resolved file a `.rs`, opened without following links or blocking
-   (`O_NOFOLLOW | O_NONBLOCK`), a regular file, at most 1 MB; messages and causes bounded.
+   resolved file a `.rs`, opened under its root with `cap-std` (no link or
+   `..` leaves it, even if a directory was swapped meanwhile), the last
+   component without following a link or blocking (`O_NOFOLLOW | O_NONBLOCK`), a regular file, at most 1 MB; messages and causes bounded.
    `InternalError::redact` cleans the message and the causes (settings hooks
    use it).
 
