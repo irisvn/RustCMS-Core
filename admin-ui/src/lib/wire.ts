@@ -99,6 +99,14 @@ export function toText(kind: WireKind, value: unknown): string {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
+/** Instants shown in the second run of a repeated hour, by zone and text (a few at most). */
+const repeated = new Map<string, Date>();
+
+function remember(key: string, instant: Date) {
+  if (repeated.size >= 64) repeated.delete(repeated.keys().next().value!);
+  repeated.set(key, instant);
+}
+
 /**
  * RFC 3339 instant → `YYYY-MM-DDTHH:MM` for `datetime-local` inputs, in the
  * panel's zone (ADR 0049), else **in UTC**: the browser's local time would
@@ -111,7 +119,13 @@ export function instantToLocalInput(instant: string): string {
   const zone = timeZone();
   if (zone) {
     const wall = instantToWall(d, zone);
-    return wall.endsWith(":00") ? wall.slice(0, 16) : wall;
+    const text = wall.endsWith(":00") ? wall.slice(0, 16) : wall;
+    // The second run of an hour the clocks repeat: its text reads back as the
+    // first run, so it is remembered and sent back unchanged while untouched.
+    const key = `${zone} ${text}`;
+    if (wallToInstant(text, zone)?.getTime() !== d.getTime()) remember(key, d);
+    else repeated.delete(key);
+    return text;
   }
   const seconds = d.getUTCSeconds() ? `:${pad(d.getUTCSeconds())}` : "";
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}${seconds}`;
@@ -123,7 +137,9 @@ export function instantToLocalInput(instant: string): string {
  */
 export function localInputToInstant(text: string): string | null {
   const zone = timeZone();
-  const d = zone ? wallToInstant(text, zone) : new Date(/T\d{2}:\d{2}$/.test(text) ? `${text}:00Z` : `${text}Z`);
+  const d = zone
+    ? (repeated.get(`${zone} ${text}`) ?? wallToInstant(text, zone))
+    : new Date(/T\d{2}:\d{2}$/.test(text) ? `${text}:00Z` : `${text}Z`);
   return !d || Number.isNaN(d.getTime()) ? null : d.toISOString().replace(/\.000Z$/, "Z");
 }
 

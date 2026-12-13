@@ -63,16 +63,19 @@ const WALL = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2}))?)?$/;
 export function wallToInstant(wall: string, zone: string | undefined = panelZone): Date | null {
   const m = WALL.exec(wall);
   if (!m) return null;
-  const [, y, mo, d, h, mi, s] = m;
+  const parts = m.slice(1).map((part) => Number(part ?? 0)) as [number, number, number, number, number, number];
+  const [y, mo, d, h, mi, s] = parts;
+  // The clock time as if it were UTC; text that is not a real time (24:30, 31 February) is refused.
+  const asUtc = new Date(Date.UTC(2000, mo - 1, d, h, mi, s));
+  asUtc.setUTCFullYear(y);
+  const read = [asUtc.getUTCFullYear(), asUtc.getUTCMonth() + 1, asUtc.getUTCDate(), asUtc.getUTCHours(), asUtc.getUTCMinutes(), asUtc.getUTCSeconds()];
+  if (Number.isNaN(asUtc.getTime()) || read.some((n, i) => n !== parts[i])) return null;
   if (!zone) {
-    const local = new Date(Number(y), Number(mo) - 1, Number(d), Number(h ?? 0), Number(mi ?? 0), Number(s ?? 0));
-    local.setFullYear(Number(y));
-    return Number.isNaN(local.getTime()) ? null : local;
+    const local = new Date(2000, mo - 1, d, h, mi, s);
+    local.setFullYear(y);
+    return local;
   }
-  const asUtc = new Date(Date.UTC(2000, Number(mo) - 1, Number(d), Number(h ?? 0), Number(mi ?? 0), Number(s ?? 0)));
-  asUtc.setUTCFullYear(Number(y));
   const target = asUtc.getTime();
-  if (Number.isNaN(target)) return null;
   // The offsets around it: a time has at most these two.
   const before = offsetAt(target - DAY, zone);
   const after = offsetAt(target + DAY, zone);

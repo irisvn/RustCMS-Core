@@ -1,20 +1,10 @@
 import type { Page } from "@playwright/test";
 import { expect, signIn, test } from "./fixtures";
+import { adminApi, trashPost } from "./records";
 
 // The demo's panel is in Asia/Ho_Chi_Minh (`AdminProvider::timezone`, ADR 0049):
 // instants are entered, shown and filtered in it, whatever the browser's zone.
 test.use({ timezoneId: "America/New_York" });
-
-async function adminApi(page: Page, method: string, path: string, body?: unknown): Promise<unknown> {
-  const csrf = (await (await page.request.get("/admin/api/auth/csrf")).json()) as { csrfToken: string };
-  const response = await page.request.fetch(`/admin/api/${path}`, {
-    method,
-    data: body,
-    headers: { "X-CSRF-Token": csrf.csrfToken, Origin: new URL(page.url()).origin, "Content-Type": "application/json" },
-  });
-  expect(response.ok(), `${method} ${path}: ${response.status()}`).toBeTruthy();
-  return response.status() === 204 ? null : response.json();
-}
 
 async function createPost(page: Page, title: string, publishedAt: string): Promise<string> {
   const body = { title, published: true, published_at: publishedAt };
@@ -58,7 +48,10 @@ test("instants are entered, shown and filtered in the panel's time zone", async 
     await page.getByLabel("Published at until").fill("2026-12-12");
     await expect(page.getByRole("row", { name: /Zoned (morning|night)/ })).toHaveCount(0);
   } finally {
-    await adminApi(page, "DELETE", `resources/posts/records/${morning}`);
-    await adminApi(page, "DELETE", `resources/posts/records/${night}`);
+    // Leave nothing behind, not even in the trash (count-based specs read the posts).
+    for (const key of [morning, night]) {
+      await trashPost(page, key);
+      await adminApi(page, "DELETE", `resources/posts/records/${encodeURIComponent(key)}/force`);
+    }
   }
 });

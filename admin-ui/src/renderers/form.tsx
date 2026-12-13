@@ -22,7 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox, Switch } from "@/components/ui/checkbox";
 import { Input, NativeSelect, Textarea } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { UNREADABLE_NUMBER, type WireKind } from "@/lib/wire";
+import { UNREADABLE_NUMBER, type WireKind, localInputToInstant } from "@/lib/wire";
 import {
   encodePair,
   hasUnsafeInteger,
@@ -47,7 +47,7 @@ import { CustomField } from "./custom";
 import { type SecretControl, SecretWidget } from "./secret";
 import { isResourceSecret, parseSecret, parseSecretMap, type SecretRow } from "@/schema/secrets";
 import { useLocale, useT } from "@/i18n";
-import { timeZone, wallToInstant, zoneName } from "@/lib/zone";
+import { timeZone, zoneName } from "@/lib/zone";
 
 /** Which zone an instant input is in: the panel's (ADR 0049) at the time it holds, else UTC. */
 function ZoneLabel({ text }: { text: string }) {
@@ -55,7 +55,8 @@ function ZoneLabel({ text }: { text: string }) {
   const locale = useLocale();
   const zone = timeZone();
   if (!zone) return <span className="text-xs text-muted-foreground">{t("form.utc")}</span>;
-  return <span className="text-xs text-muted-foreground">{zoneName(zone, (text && wallToInstant(text, zone)) || new Date(), locale)}</span>;
+  const instant = text ? localInputToInstant(text) : null;
+  return <span className="text-xs text-muted-foreground">{zoneName(zone, instant ? new Date(instant) : new Date(), locale)}</span>;
 }
 
 export interface FormContext {

@@ -45,6 +45,11 @@ fn zone_midnight() -> DateTime<Utc> {
 db_test!(the_dashboard_counts_days_of_the_zone, |db: TestDb| async move {
     let config = rustcms_testing::test_config(db.url());
     let (app, users) = support::app::setup_built(db, config, build).await;
+    // Not across the zone's midnight (17:00 UTC): the test and the server must agree on today.
+    let next = zone_midnight() + Duration::days(1) - Utc::now();
+    if next < Duration::minutes(1) {
+        tokio::time::sleep(next.to_std().unwrap_or_default() + std::time::Duration::from_secs(1)).await;
+    }
     let midnight = zone_midnight();
     // Half an hour into today in the zone (the day before in UTC), and half an hour before it.
     add_post(&app, users.admin.id, "Today", midnight + Duration::minutes(30)).await;
