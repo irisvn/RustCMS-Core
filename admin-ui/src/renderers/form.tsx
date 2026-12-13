@@ -46,7 +46,17 @@ import { FormInputsContext, VirtualFieldWidget } from "./virtual-field";
 import { CustomField } from "./custom";
 import { type SecretControl, SecretWidget } from "./secret";
 import { isResourceSecret, parseSecret, parseSecretMap, type SecretRow } from "@/schema/secrets";
-import { useT } from "@/i18n";
+import { useLocale, useT } from "@/i18n";
+import { timeZone, wallToInstant, zoneName } from "@/lib/zone";
+
+/** Which zone an instant input is in: the panel's (ADR 0049) at the time it holds, else UTC. */
+function ZoneLabel({ text }: { text: string }) {
+  const t = useT();
+  const locale = useLocale();
+  const zone = timeZone();
+  if (!zone) return <span className="text-xs text-muted-foreground">{t("form.utc")}</span>;
+  return <span className="text-xs text-muted-foreground">{zoneName(zone, (text && wallToInstant(text, zone)) || new Date(), locale)}</span>;
+}
 
 export interface FormContext {
   slug: string;
@@ -505,7 +515,7 @@ export function Widget({ id, input, ctx, value, onChange, onBlur, disabled, inva
         return (
           <div className="flex items-center gap-2">
             <Input {...common} type="datetime-local" step={1} value={text} onChange={onText} />
-            <span className="text-xs text-muted-foreground">{t("form.utc")}</span>
+            <ZoneLabel text={text} />
           </div>
         );
       }

@@ -17,6 +17,8 @@ pub mod tables;
 pub mod ui;
 
 // Module paths kept from before the layout by role (R1).
+/// The time zone crate of [`DynResource::counted`]'s zone (ADR 0049).
+pub use chrono_tz;
 pub use contract as schema;
 pub use custom::{
     AdminBranding, Branding, BrandingError, BrandingSource, ColorScheme, PageView, Palette, PanelPage, PanelPageMeta,

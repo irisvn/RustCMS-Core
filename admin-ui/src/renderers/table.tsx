@@ -5,6 +5,7 @@ import { Badge, badgeColor } from "@/components/ui/badge";
 import { Input, NativeSelect } from "@/components/ui/input";
 import { colorOf, display, isDateKind, optionLabel } from "@/lib/wire";
 import { formatWireDate, hasDateFormat, t, useT } from "@/i18n";
+import { instantToWall, wallToInstant } from "@/lib/zone";
 import { RelationSelect } from "./relation-select";
 import { ScriptView } from "@/components/custom";
 
@@ -122,12 +123,12 @@ function nextDay(date: string): string {
 }
 
 /**
- * Start of `date` in the column's wire kind (instants in the browser's
- * timezone). "Until" a day is sent as `lt` the start of the next day, so the
- * whole day is included at any timestamp precision.
+ * Start of `date` in the column's wire kind (instants in the panel's time
+ * zone, else the browser's). "Until" a day is sent as `lt` the start of the
+ * next day, so the whole day is included at any timestamp precision.
  */
 function dayStart(kind: string, date: string): string {
-  if (kind === "instant") return new Date(`${date}T00:00:00`).toISOString();
+  if (kind === "instant") return wallToInstant(`${date}T00:00:00`)?.toISOString() ?? "";
   if (kind === "local_datetime") return `${date}T00:00:00`;
   return date;
 }
@@ -138,7 +139,7 @@ function dateOf(kind: string, bound: string | undefined, exclusiveEnd = false): 
   if (kind === "instant") {
     const d = new Date(bound);
     if (Number.isNaN(d.getTime())) return "";
-    date = ymd(d);
+    date = instantToWall(d).slice(0, 10);
   }
   if (!exclusiveEnd) return date;
   const [y, m, d] = date.split("-").map(Number);

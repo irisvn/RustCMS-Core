@@ -17,6 +17,22 @@ All notable changes are documented here. The format follows
   command arguments) and serde 1.0.230 (1.0.229 was yanked); all newer than
   two weeks, as security exceptions.
 
+### Added
+- The panel's time zone (ADR 0049): `AdminProvider::timezone("Asia/Ho_Chi_Minh")`
+  (IANA, checked at boot with `chrono-tz` 0.10.4). Instants are shown (lists,
+  record pages, history, queue, schedules), entered (forms name the zone,
+  `GMT+7`) and filtered (date filters, audit log) in it; dashboard buckets and
+  periods are days of the zone; CSV exports write instants with its offset
+  (`2026-12-13T09:00:00+07:00`) and name the file by its date. The database
+  and the API keep UTC; dates and local date-times are not shifted. Without
+  it, nothing changes. The demo's panel is in `Asia/Ho_Chi_Minh`.
+
+### Changed
+- `DynResource::counted` takes the panel's zone (`Option<chrono_tz::Tz>`,
+  `rustcms_admin::chrono_tz` re-exported);
+  `exports::CellKind` gains `Instant`. Only code implementing or matching
+  them is affected.
+
 ## [0.17.0] — 2026-12-03
 
 ### Added

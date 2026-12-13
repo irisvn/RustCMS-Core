@@ -62,6 +62,8 @@ slot, extensions and translations.
 | `extension_script_v2(name, js, requires)` | a script built with the SDK ([React pages](react-pages.md)) |
 | `extension_timeout(duration)` | how long the panel waits for each extension script: 1 to 60 seconds, default 10 |
 | `translations(locale, toml)` | your labels in another language ([i18n](i18n.md)) |
+| `date_format(pattern)`, `datetime_format(pattern)` | how dates and date-times are shown ([date formats](tables.md#date-formats)) |
+| `timezone(name)` | the IANA [time zone](tables.md#time-zone) instants are shown, entered and filtered in (`"Asia/Ho_Chi_Minh"`) |
 
 The panel itself is written in English (`en`) and Vietnamese (`vi`); a locale
 in `app.locales` outside these stops the boot.

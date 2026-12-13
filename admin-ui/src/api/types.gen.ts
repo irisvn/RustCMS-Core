@@ -1859,7 +1859,7 @@ resourceLinks: boolean, };
 
 export type ChartBucket = { 
 /**
- * First day (`YYYY-MM-DD`, UTC).
+ * First day (`YYYY-MM-DD`), a day of the panel's time zone (UTC without one).
  */
 start: string, 
 /**

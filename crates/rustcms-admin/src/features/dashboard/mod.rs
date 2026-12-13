@@ -22,12 +22,13 @@ use axum::Router;
 use axum::extract::{Path, State};
 use axum::http::Method;
 use axum::routing::get;
-use chrono::{DateTime, Datelike, Months, Utc};
+use chrono::{Datelike, Days, Months, NaiveDate, Utc};
 use rustcms_core::{AppError, AppResult, AppState, Json};
 use serde::Serialize;
 
 use crate::context::Ctx;
 use crate::http::{AdminCtx, AdminPanel};
+use crate::panel::zone::PanelZone;
 use crate::registry::{Counted, Registry};
 use crate::resource::{Filter, FilterOp, ListQuery};
 
@@ -355,7 +356,7 @@ pub struct DashboardView {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ChartBucket {
-    /// First day (`YYYY-MM-DD`, UTC).
+    /// First day (`YYYY-MM-DD`), a day of the panel's time zone (UTC without one).
     pub start: String,
     /// Records (an integer string, ADR 0003).
     pub count: String,
@@ -476,39 +477,44 @@ async fn show(State(app): State<AppState>, AdminCtx(ctx): AdminCtx) -> AppResult
     Ok(Json(DashboardView { widgets, resource_links: panel.dashboard.resource_links }))
 }
 
-/// The start of the bucket holding `at`.
-fn bucket_start(bucket: Bucket, at: DateTime<Utc>) -> DateTime<Utc> {
-    let day = at.date_naive();
-    let first = match bucket {
+/// The first day of the bucket holding `day`.
+fn bucket_start(bucket: Bucket, day: NaiveDate) -> NaiveDate {
+    match bucket {
         Bucket::Day => day,
         Bucket::Week => day - chrono::Duration::days(i64::from(day.weekday().num_days_from_monday())),
         Bucket::Month => day.with_day(1).unwrap_or(day),
-    };
-    first.and_hms_opt(0, 0, 0).unwrap_or_default().and_utc()
+    }
 }
 
-fn previous(bucket: Bucket, start: DateTime<Utc>) -> DateTime<Utc> {
+/// The first day of the bucket after the one starting on `start` (calendar
+/// days: a day is not always 24 hours in a time zone).
+fn next(bucket: Bucket, start: NaiveDate) -> NaiveDate {
     match bucket {
-        Bucket::Day => start - chrono::Duration::days(1),
-        Bucket::Week => start - chrono::Duration::days(7),
+        Bucket::Day => start + Days::new(1),
+        Bucket::Week => start + Days::new(7),
+        Bucket::Month => start.checked_add_months(Months::new(1)).unwrap_or(start),
+    }
+}
+
+fn previous(bucket: Bucket, start: NaiveDate) -> NaiveDate {
+    match bucket {
+        Bucket::Day => start - Days::new(1),
+        Bucket::Week => start - Days::new(7),
         Bucket::Month => start.checked_sub_months(Months::new(1)).unwrap_or(start),
     }
 }
 
-/// The `last` buckets up to the one holding `now`, oldest first.
-pub(crate) fn buckets(bucket: Bucket, last: u32, now: DateTime<Utc>) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
-    let current = bucket_start(bucket, now);
+/// The `last` buckets up to the one holding `today`, oldest first, as
+/// `[first day, first day of the next)`.
+pub(crate) fn buckets(bucket: Bucket, last: u32, today: NaiveDate) -> Vec<(NaiveDate, NaiveDate)> {
+    let current = bucket_start(bucket, today);
     let mut starts = vec![current];
     for _ in 1..last {
         let earlier = previous(bucket, *starts.last().unwrap_or(&current));
         starts.push(earlier);
     }
     starts.reverse();
-    let ends = starts.iter().skip(1).copied().chain(std::iter::once(match bucket {
-        Bucket::Day => current + chrono::Duration::days(1),
-        Bucket::Week => current + chrono::Duration::days(7),
-        Bucket::Month => current.checked_add_months(Months::new(1)).unwrap_or(current),
-    }));
+    let ends = starts.iter().skip(1).copied().chain(std::iter::once(next(bucket, current)));
     starts.iter().copied().zip(ends).collect()
 }
 
@@ -580,15 +586,16 @@ async fn data(
         .map_err(|_| AppError::TooManyRequests { retry_after: 5 })?
         .map_err(AppError::internal)?;
     let now = Utc::now();
+    let zone = app.service::<PanelZone>().map(|z| *z).unwrap_or_default();
     let data = match &widget.kind {
-        Kind::Stat { compare: None } => match resource.counted(&ctx, &widget.query(None), None, &[]).await? {
+        Kind::Stat { compare: None } => match resource.counted(&ctx, &widget.query(None), None, &[], zone.0).await? {
             Counted::Counts { total, .. } => WidgetData::Stat { value: total.to_string(), previous: None },
             Counted::TooMany => WidgetData::TooMany,
         },
         Kind::Stat { compare: Some((days, date)) } => {
             let period = chrono::Duration::days(*days);
             let ranges = [(now - period, now), (now - period - period, now - period)];
-            match resource.counted(&ctx, &widget.query(None), Some(date), &ranges).await? {
+            match resource.counted(&ctx, &widget.query(None), Some(date), &ranges, zone.0).await? {
                 Counted::Counts { ranges, .. } => {
                     WidgetData::Stat { value: ranges[0].to_string(), previous: Some(ranges[1].to_string()) }
                 }
@@ -596,10 +603,12 @@ async fn data(
             }
         }
         Kind::Chart { date, bucket, last } => {
-            let ranges = buckets(*bucket, *last, now);
-            match resource.counted(&ctx, &widget.query(None), Some(date), &ranges).await? {
+            // Days of the panel's time zone (ADR 0049), UTC without one.
+            let days = buckets(*bucket, *last, zone.date(now));
+            let ranges: Vec<_> = days.iter().map(|(start, end)| (zone.midnight(*start), zone.midnight(*end))).collect();
+            match resource.counted(&ctx, &widget.query(None), Some(date), &ranges, zone.0).await? {
                 Counted::Counts { ranges: counts, .. } => WidgetData::Chart {
-                    buckets: ranges
+                    buckets: days
                         .iter()
                         .zip(counts)
                         .map(|((start, _), count)| ChartBucket {
@@ -654,24 +663,38 @@ async fn data(
 mod tests {
     use super::*;
 
-    fn at(s: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
+    fn day(s: &str) -> NaiveDate {
+        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
     }
 
     #[test]
     fn buckets_are_aligned_and_contiguous() {
-        let now = at("2026-01-07T15:00:00Z"); // a Wednesday
-        let weeks = buckets(Bucket::Week, 3, now);
-        let days: Vec<String> = weeks.iter().map(|(s, _)| s.format("%Y-%m-%d").to_string()).collect();
-        assert_eq!(days, ["2025-12-22", "2025-12-29", "2026-01-05"], "ISO weeks across the year");
+        let weeks = buckets(Bucket::Week, 3, day("2026-01-07")); // a Wednesday
+        let firsts: Vec<String> = weeks.iter().map(|(s, _)| s.to_string()).collect();
+        assert_eq!(firsts, ["2025-12-22", "2025-12-29", "2026-01-05"], "ISO weeks across the year");
         assert!(weeks.windows(2).all(|w| w[0].1 == w[1].0));
-        assert_eq!(weeks[2].1, at("2026-01-12T00:00:00Z"));
-        let months = buckets(Bucket::Month, 3, at("2026-03-31T23:59:59Z"));
-        let firsts: Vec<String> = months.iter().map(|(s, _)| s.format("%Y-%m-%d").to_string()).collect();
+        assert_eq!(weeks[2].1, day("2026-01-12"));
+        let months = buckets(Bucket::Month, 3, day("2026-03-31"));
+        let firsts: Vec<String> = months.iter().map(|(s, _)| s.to_string()).collect();
         assert_eq!(firsts, ["2026-01-01", "2026-02-01", "2026-03-01"]);
-        assert_eq!(months[2].1, at("2026-04-01T00:00:00Z"));
-        let days = buckets(Bucket::Day, 2, at("2026-03-01T00:00:00Z"));
-        assert_eq!(days[0].0, at("2026-02-28T00:00:00Z"));
-        assert_eq!(days[1], (at("2026-03-01T00:00:00Z"), at("2026-03-02T00:00:00Z")));
+        assert_eq!(months[2].1, day("2026-04-01"));
+        let days = buckets(Bucket::Day, 2, day("2026-03-01"));
+        assert_eq!(days, [(day("2026-02-28"), day("2026-03-01")), (day("2026-03-01"), day("2026-03-02"))]);
+    }
+
+    #[test]
+    fn days_of_the_panel_zone() {
+        use crate::panel::zone::PanelZone;
+        let at = |s: &str| chrono::DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc);
+        // 06:30 in Hanoi is still the day before in UTC.
+        let hcm = PanelZone(Some(PanelZone::parse("Asia/Ho_Chi_Minh")));
+        let now = at("2026-12-12T23:30:00Z");
+        let today = buckets(Bucket::Day, 1, hcm.date(now));
+        assert_eq!(today, [(day("2026-12-13"), day("2026-12-14"))]);
+        assert_eq!(hcm.midnight(today[0].0), at("2026-12-12T17:00:00Z"));
+        // The day the clocks go back in New York lasts 25 hours.
+        let ny = PanelZone(Some(PanelZone::parse("America/New_York")));
+        let (start, end) = buckets(Bucket::Day, 1, day("2026-11-01"))[0];
+        assert_eq!(ny.midnight(end) - ny.midnight(start), chrono::Duration::hours(25));
     }
 }

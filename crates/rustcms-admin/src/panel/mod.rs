@@ -2,3 +2,4 @@
 
 pub mod provider;
 pub mod spa;
+pub(crate) mod zone;

@@ -71,8 +71,11 @@ list's own query (its scope's joins and `DISTINCT` hold). When it decides per
 record, and for dated counts on SQLite, whose dates are text, each candidate
 is read back and checked, at most 10,000. Beyond that the widget says
 *too many records* instead of a wrong number: narrow it with a filter.
-Trashed records are never counted. Over a date-only field, periods are whole
-UTC days: "the last 30 days" are today and the 29 days before.
+Trashed records are never counted. Days are those of the panel's
+[time zone](tables.md#time-zone), UTC without one: a chart's buckets start at
+its midnights, and dates and local date-times (which have no zone) are
+compared with its clock. Over a date-only field, periods are whole days: "the
+last 30 days" are today and the 29 days before.
 
 ## Checked at boot
 
@@ -94,7 +97,8 @@ These stop the boot with a message naming the widget:
 | GET | `/admin/api/dashboard/widgets/{name}` | `{kind: "stat", value, previous?}`, `{kind: "chart", buckets: [{start, count}]}`, `{kind: "recent", columns, records}` or `{kind: "too_many"}` |
 
 - Counts are integer strings. A chart bucket's `start` is its first day,
-  `YYYY-MM-DD` in UTC; buckets come oldest first.
+  `YYYY-MM-DD` in the panel's time zone (UTC without one); buckets come
+  oldest first.
 - A recent record is `{key, title?, values, data}`: `values` holds the text
   of each column, `data` the values in wire format (readable fields only).
   Columns are `{name, label, valueType?, options?, column?}`.

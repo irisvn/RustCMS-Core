@@ -88,8 +88,9 @@ options.
 
 `.date_format(pattern)` on the column of a date, local date-time or instant
 field shows its values with `pattern`; the demo's posts above use
-`"MMM d, yyyy, h:mm a"`. Instants are shown in the user's time zone, dates and
-local date-times as they are; month and weekday names, and AM/PM, are in the
+`"MMM d, yyyy, h:mm a"`. Instants are shown in the panel's
+[time zone](#time-zone) (the user's without one), dates and local date-times
+as they are; month and weekday names, and AM/PM, are in the
 user's language.
 
 ![The demo's posts table: the Published at column as Nov 22, 2026, 7:34 AM](/img/admin/tables-date-format.webp)
@@ -126,6 +127,28 @@ time zone: it may not hold `z` (a column or entry of an instant may).
 
 Without either, dates show as in the table above. Entries of the view page
 take the same patterns ([infolists](infolists.md#entries)).
+
+### Time zone
+
+Instants (`timestamp with time zone` fields) are stored in UTC. Give the panel
+a time zone to show, enter and filter them in it, whoever opens the panel and
+wherever:
+
+<<< @/../../../examples/demo/src/providers/admin_panel_provider.rs#timezone [src/providers/admin_panel_provider.rs]
+
+| | Without a time zone | With `timezone("Asia/Ho_Chi_Minh")` |
+|---|---|---|
+| Lists, record pages, history, queue, schedules | the browser's zone | the panel's |
+| Forms (`DateTimePicker`) | UTC (the input says so) | the panel's (the input names it, `GMT+7`) |
+| Date filters | days of the browser's zone | days of the panel's |
+| Dashboard charts and periods | days of UTC | days of the panel's |
+| CSV exports | `2026-12-13T02:00:00Z` | `2026-12-13T09:00:00+07:00` (the same instant) |
+
+The name is an IANA time zone (`Europe/Berlin`, `America/New_York`, `UTC`);
+another stops the boot. Where the clocks change, a time they skip is entered
+as the time after the change and a time they repeat as its first occurrence.
+Dates and local date-times have no zone and are never shifted. The API and
+the database keep instants in UTC (the [wire format](../reference/wire-format.md)).
 
 ### Counts
 

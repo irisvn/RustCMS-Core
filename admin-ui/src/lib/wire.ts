@@ -3,6 +3,7 @@
 
 import { formatDateTime, t } from "@/i18n";
 import type { JsonValue } from "@/api/types";
+import { instantToWall, timeZone, wallToInstant } from "./zone";
 
 export type WireKind =
   | "string"
@@ -99,22 +100,31 @@ export function toText(kind: WireKind, value: unknown): string {
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /**
- * RFC 3339 instant → `YYYY-MM-DDTHH:MM` **in UTC** for `datetime-local` inputs.
- * Instants are edited in UTC (the input says so): local time is ambiguous in the
- * repeated hour of a DST change and would silently shift the stored instant.
- * Seconds are kept when present.
+ * RFC 3339 instant → `YYYY-MM-DDTHH:MM` for `datetime-local` inputs, in the
+ * panel's zone (ADR 0049), else **in UTC**: the browser's local time would
+ * differ between users, and the input says which zone it is in. Seconds are
+ * kept when present.
  */
 export function instantToLocalInput(instant: string): string {
   const d = new Date(instant);
   if (Number.isNaN(d.getTime())) return "";
+  const zone = timeZone();
+  if (zone) {
+    const wall = instantToWall(d, zone);
+    return wall.endsWith(":00") ? wall.slice(0, 16) : wall;
+  }
   const seconds = d.getUTCSeconds() ? `:${pad(d.getUTCSeconds())}` : "";
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}${seconds}`;
 }
 
-/** `datetime-local` text, read as UTC → RFC 3339. */
+/**
+ * `datetime-local` text → RFC 3339, read in the panel's zone (a time the clocks
+ * skip moves forward, one they repeat is its first occurrence), else as UTC.
+ */
 export function localInputToInstant(text: string): string | null {
-  const d = new Date(/T\d{2}:\d{2}$/.test(text) ? `${text}:00Z` : `${text}Z`);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString().replace(/\.000Z$/, "Z");
+  const zone = timeZone();
+  const d = zone ? wallToInstant(text, zone) : new Date(/T\d{2}:\d{2}$/.test(text) ? `${text}:00Z` : `${text}Z`);
+  return !d || Number.isNaN(d.getTime()) ? null : d.toISOString().replace(/\.000Z$/, "Z");
 }
 
 /** Human display of a wire value in tables and read-only views. */

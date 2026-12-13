@@ -341,6 +341,12 @@ the panel's configuration may carry `dateFormat` (date fields) and
 the client's default style. A client that cannot read a pattern uses its
 default. Older clients ignore `format`.
 
+The panel's configuration may carry `timeZone` (an IANA name,
+`AdminProvider::timezone`, ADR 0049; no vocabulary change): clients then
+show, read and filter instants in that zone instead of the viewer's (and of
+UTC in forms). Values on the wire stay RFC 3339 in UTC. A client that does
+not know the zone keeps its default.
+
 Vocabulary 20 adds option labels to table columns: a text or badge column may
 carry `options` (`[{value, label}]`, labels in the user's language, values in
 canonical wire form like its `colors`), declared by the column or taken from

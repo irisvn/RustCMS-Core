@@ -61,7 +61,7 @@ tags of a belongs-to-many relation and key/value attributes.
 | `SelectInput` | static `.options([(value, label)])`, options [computed on the server](#options-computed-on-the-server), or the records of a `belongs_to` field |
 | `Toggle`, `Checkbox` | booleans (three states when nullable) |
 | `CheckboxList` | a JSON list of option values (`.options(…)`) |
-| `DatePicker`, `DateTimePicker` | dates, local date-times and instants (only instants are edited in UTC, local date-times as stored; shown on the record's page in the user's language, instants in their time zone, which is named) |
+| `DatePicker`, `DateTimePicker` | dates, local date-times and instants (instants are edited in the panel's [time zone](tables.md#time-zone), else in UTC, local date-times as stored; shown on the record's page in the user's language, instants in the panel's time zone, else the user's, which is named) |
 | `Hidden` | a value the user does not edit |
 | `KeyValue` | a JSON object of text values ([below](#key-value)) |
 | `FileUpload`, `RichEditor` | [media and rich text](media.md) |

@@ -1177,8 +1177,9 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
         query: &ListQuery,
         date: Option<&str>,
         ranges: &[(chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>)],
+        zone: Option<chrono_tz::Tz>,
     ) -> AppResult<crate::registry::Counted> {
-        ResourceAdapter::counted(self, ctx, query, date, ranges).await
+        ResourceAdapter::counted(self, ctx, query, date, ranges, zone).await
     }
 
     fn import_fields(&self, ctx: &Ctx) -> Vec<crate::ImportField> {

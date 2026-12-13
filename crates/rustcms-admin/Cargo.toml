@@ -41,6 +41,7 @@ form_urlencoded = "1"
 thiserror.workspace = true
 uuid.workspace = true
 chrono.workspace = true
+chrono-tz.workspace = true
 rust_decimal.workspace = true
 tracing.workspace = true
 tokio.workspace = true
