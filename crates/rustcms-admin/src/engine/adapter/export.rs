@@ -30,6 +30,7 @@ impl<R: Resource> ResourceAdapter<R> {
                 let kind = match self.column(&f.name).kind {
                     FieldKind::String => CellKind::Text,
                     FieldKind::Json => CellKind::Json,
+                    FieldKind::Instant => CellKind::Instant,
                     _ => CellKind::Plain,
                 };
                 (f.name.clone(), kind)

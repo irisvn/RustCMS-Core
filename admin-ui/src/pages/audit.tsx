@@ -9,15 +9,19 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { useT } from "@/i18n";
+import { useLocale, useT } from "@/i18n";
+import { timeZone, wallToInstant, zoneName } from "@/lib/zone";
 
 const FIELDS = ["event", "subject_type", "subject_key", "actor"] as const;
 
-/** `datetime-local` text as RFC 3339 in UTC (the browser's zone). */
-const instant = (local: string) => (local ? new Date(local).toISOString() : undefined);
+/** `datetime-local` text, read in the panel's time zone (else the browser's), as RFC 3339. */
+const instant = (local: string) => (local ? wallToInstant(local)?.toISOString() : undefined);
 
 export function AuditLogPage() {
   const t = useT();
+  const locale = useLocale();
+  // Times typed in are read in the panel's zone (ADR 0049): named beside them.
+  const zone = timeZone();
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [filters, setFilters] = useState<AuditFilters>({});
   const log = useAuditLog(filters);
@@ -45,8 +49,11 @@ export function AuditLogPage() {
           ))}
           {(["from", "to"] as const).map((name) => (
             <FilterField key={name} id={`audit-${name}`} label={t(`audit.filter.${name}`)}>
-              <Input id={`audit-${name}`} type="datetime-local" value={draft[name] ?? ""}
-                onChange={(e) => setDraft({ ...draft, [name]: e.target.value })} />
+              <div className="flex items-center gap-2">
+                <Input id={`audit-${name}`} type="datetime-local" value={draft[name] ?? ""}
+                  onChange={(e) => setDraft({ ...draft, [name]: e.target.value })} />
+                {zone && <span className="text-xs text-muted-foreground">{zoneName(zone, (draft[name] && wallToInstant(draft[name]!, zone)) || new Date(), locale)}</span>}
+              </div>
             </FilterField>
           ))}
         </FilterForm>

@@ -39,6 +39,7 @@ pub struct AdminProvider {
     home: Option<String>,
     date_format: Option<String>,
     datetime_format: Option<String>,
+    time_zone: Option<chrono_tz::Tz>,
 }
 
 /// Locales the panel's interface is written in (`admin-ui/src/i18n`).
@@ -66,6 +67,7 @@ impl Default for AdminProvider {
             home: None,
             date_format: None,
             datetime_format: None,
+            time_zone: None,
         }
     }
 }
@@ -210,6 +212,21 @@ impl AdminProvider {
         let pattern = pattern.into();
         crate::engine::date_format::check("admin panel", &pattern, Some(crate::wire::FieldKind::LocalDateTime));
         self.datetime_format = Some(pattern);
+        self
+    }
+
+    /// The time zone the panel shows, enters and filters instants
+    /// (`timestamp with time zone` fields) in, an IANA name such as
+    /// `"Asia/Ho_Chi_Minh"` (ADR 0049): forms, lists, view pages, filters,
+    /// the audit log, the dashboard's days and CSV exports. The database
+    /// keeps UTC; dates and local date-times have no zone and do not change.
+    /// Without it, instants are shown in the browser's zone and entered in
+    /// UTC.
+    ///
+    /// # Panics
+    /// On a name that is not an IANA time zone.
+    pub fn timezone(mut self, name: &str) -> Self {
+        self.time_zone = Some(crate::panel::zone::PanelZone::parse(name));
         self
     }
 
@@ -516,6 +533,7 @@ impl ServiceProvider for AdminProvider {
         let translator = std::sync::Arc::new(self.translator.clone());
         let settings = std::sync::Arc::new(self.settings.clone());
         let dashboard = std::sync::Arc::new(self.dashboard.clone());
+        app.bind(crate::panel::zone::PanelZone(self.time_zone));
         app.bind(AdminPanel { brand: self.brand.clone(), registry, translator, settings, custom, dashboard });
         // The look (static theme, runtime branding over it) is served under
         // `assets/brand/`; its stylesheet loads first, so extension styles may refine it.
@@ -536,6 +554,7 @@ impl ServiceProvider for AdminProvider {
             remember: auth.config.remember_days > 0,
             date_format: self.date_format.clone(),
             datetime_format: self.datetime_format.clone(),
+            time_zone: self.time_zone.map(|tz| tz.name().to_owned()),
         };
         if serves_panel {
             // Same-origin sockets, also for browsers whose `'self'` misses `ws:`/`wss:`.

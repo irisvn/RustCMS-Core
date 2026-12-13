@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react";
 import { en } from "./en";
 import { vi } from "./vi";
 import { type DateToken, formatPattern, parsePattern } from "./dates";
+import { timeZone } from "@/lib/zone";
 
 /** Languages the panel is written in. */
 export const LOCALES = ["en", "vi"] as const;
@@ -131,15 +132,17 @@ export function hasDateFormat(kind: string, pattern?: string | null): boolean {
   return tokensFor(kind, pattern) !== null;
 }
 
-/** An instant in the current language and the browser's time zone (the panel's date-time pattern if any). */
+/** An instant in the current language and the panel's time zone, else the browser's (the panel's date-time pattern if any). */
 export function formatDateTime(date: Date): string {
-  if (panelFormats.dateTime) return formatPattern(date, panelFormats.dateTime, { locale: current });
-  return new Intl.DateTimeFormat(current, { dateStyle: "medium", timeStyle: "short" }).format(date);
+  const zone = timeZone();
+  if (panelFormats.dateTime) return formatPattern(date, panelFormats.dateTime, { locale: current, timeZone: zone });
+  return new Intl.DateTimeFormat(current, { dateStyle: "medium", timeStyle: "short", timeZone: zone }).format(date);
 }
 
 /**
  * A date or time value of the wire (`instant`, `local_datetime`, `date`) in
- * the current language: instants in the browser's time zone, which is named;
+ * the current language: instants in the panel's time zone, else the
+ * browser's, which is named;
  * local date-times and dates as they are (no zone). With `pattern` (a column's
  * or entry's), or the panel's, as it says. `null` when unreadable.
  */
@@ -153,9 +156,10 @@ export function formatWireDate(kind: string, value: string, pattern?: string | n
     if (kind === "instant") {
       const d = new Date(value);
       if (Number.isNaN(d.getTime())) return null;
-      if (tokens) return formatPattern(d, tokens, { locale: current });
+      const zone = timeZone();
+      if (tokens) return formatPattern(d, tokens, { locale: current, timeZone: zone });
       // `dateStyle`/`timeStyle` cannot name the zone: spelled out.
-      return new Intl.DateTimeFormat(current, INSTANT).format(d);
+      return new Intl.DateTimeFormat(current, { ...INSTANT, timeZone: zone }).format(d);
     }
     const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(value);
     if (!m || (kind !== "date" && kind !== "local_datetime")) return null;

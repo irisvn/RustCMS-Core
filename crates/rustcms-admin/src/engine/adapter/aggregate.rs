@@ -35,7 +35,7 @@ fn instant_of(value: &serde_json::Value) -> Option<DateTime<Utc>> {
     NaiveDate::parse_from_str(text, "%Y-%m-%d").ok().and_then(|d| d.and_hms_opt(0, 0, 0)).map(|d| d.and_utc())
 }
 
-/// `at` if it is a midnight (UTC), else the midnight after it.
+/// `at` if it is a midnight, else the midnight after it.
 fn next_midnight(at: DateTime<Utc>) -> DateTime<Utc> {
     let midnight = at.date_naive().and_hms_opt(0, 0, 0).map_or(at, |d| d.and_utc());
     if midnight == at { at } else { midnight + chrono::Duration::days(1) }
@@ -111,14 +111,25 @@ impl<R: Resource> ResourceAdapter<R> {
         query: &ListQuery,
         date: Option<&str>,
         ranges: &[(DateTime<Utc>, DateTime<Utc>)],
+        zone: Option<chrono_tz::Tz>,
     ) -> AppResult<Counted> {
         self.admit_list(ctx, query).await?;
-        // A date field holds whole days: every bound moves to the next midnight
-        // (UTC), so both counting paths agree and "the last 30 days" includes today.
+        // Dates and local date-times have no zone: they are compared with the
+        // bounds' clock times in the panel's zone (written as UTC, as they are
+        // read); a bound that starts a day of the zone is that day's 00:00,
+        // also when the clocks skip midnight. A date field holds whole days:
+        // every bound moves to the next midnight, so both counting paths agree
+        // and "the last 30 days" includes today.
+        let zone = crate::panel::zone::PanelZone(zone);
+        let wall = |at: DateTime<Utc>| zone.clock(at).and_utc();
         let day_ranges: Vec<(DateTime<Utc>, DateTime<Utc>)>;
         let ranges = match date.and_then(|d| self.columns.get(d)) {
             Some(column) if column.kind == FieldKind::Date => {
-                day_ranges = ranges.iter().map(|(s, e)| (next_midnight(*s), next_midnight(*e))).collect();
+                day_ranges = ranges.iter().map(|(s, e)| (next_midnight(wall(*s)), next_midnight(wall(*e)))).collect();
+                day_ranges.as_slice()
+            }
+            Some(column) if column.kind == FieldKind::LocalDateTime => {
+                day_ranges = ranges.iter().map(|(s, e)| (wall(*s), wall(*e))).collect();
                 day_ranges.as_slice()
             }
             _ => ranges,

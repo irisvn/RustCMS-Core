@@ -1,0 +1,108 @@
+// The panel's time zone (`AdminProvider::timezone`, ADR 0049): instants are
+// shown, entered and filtered in it. Without one, the panel keeps its old
+// behavior (shown in the browser's zone, entered in UTC).
+
+let panelZone: string | undefined;
+
+/** Whether `zone` is a time zone this browser knows. */
+function known(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Sets the panel's zone (from its configuration); one the browser does not know is ignored. */
+export function setTimeZone(zone: string | undefined) {
+  panelZone = zone && known(zone) ? zone : undefined;
+}
+
+/** The panel's zone, if it has one. */
+export function timeZone(): string | undefined {
+  return panelZone;
+}
+
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function wallFormatter(zone: string): Intl.DateTimeFormat {
+  let found = formatters.get(zone);
+  if (!found) {
+    found = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23",
+    });
+    formatters.set(zone, found);
+  }
+  return found;
+}
+
+const DAY = 86_400_000;
+
+/** The clock of `zone` at `ms` as if it were UTC (milliseconds). */
+function wallMs(ms: number, zone: string): number {
+  const parts = wallFormatter(zone).formatToParts(new Date(ms));
+  const n = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  const wall = new Date(Date.UTC(2000, n("month") - 1, n("day"), n("hour") % 24, n("minute"), n("second")));
+  wall.setUTCFullYear(n("year"));
+  return wall.getTime() + (ms % 1000 + 1000) % 1000;
+}
+
+/** The offset of `zone` at `ms`, in milliseconds. */
+function offsetAt(ms: number, zone: string): number {
+  return wallMs(ms, zone) - ms;
+}
+
+const WALL = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2}))?)?$/;
+
+/**
+ * The instant at the clock time `wall` (`YYYY-MM-DD[THH:MM[:SS]]`) in `zone`
+ * (the browser's when absent). A time skipped by a change of the clocks moves
+ * forward by the change; a time that happens twice is its first occurrence.
+ */
+export function wallToInstant(wall: string, zone: string | undefined = panelZone): Date | null {
+  const m = WALL.exec(wall);
+  if (!m) return null;
+  const [, y, mo, d, h, mi, s] = m;
+  if (!zone) {
+    const local = new Date(Number(y), Number(mo) - 1, Number(d), Number(h ?? 0), Number(mi ?? 0), Number(s ?? 0));
+    local.setFullYear(Number(y));
+    return Number.isNaN(local.getTime()) ? null : local;
+  }
+  const asUtc = new Date(Date.UTC(2000, Number(mo) - 1, Number(d), Number(h ?? 0), Number(mi ?? 0), Number(s ?? 0)));
+  asUtc.setUTCFullYear(Number(y));
+  const target = asUtc.getTime();
+  if (Number.isNaN(target)) return null;
+  // The offsets around it: a time has at most these two.
+  const before = offsetAt(target - DAY, zone);
+  const after = offsetAt(target + DAY, zone);
+  const valid = [before, after].map((offset) => target - offset).filter((ms) => wallMs(ms, zone) === target);
+  if (valid.length > 0) return new Date(Math.min(...valid));
+  // Skipped: the offset before the change carries it past the gap.
+  return new Date(target - before);
+}
+
+const pad = (n: number, width = 2) => String(n).padStart(width, "0");
+
+/** `date` as the clock of `zone` shows it (`YYYY-MM-DDTHH:MM:SS`), the browser's when absent. */
+export function instantToWall(date: Date, zone: string | undefined = panelZone): string {
+  if (!zone) {
+    return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  }
+  return new Date(wallMs(date.getTime(), zone)).toISOString().slice(0, 19);
+}
+
+/** Today's date (`YYYY-MM-DD`) in `zone`, the browser's when absent. */
+export function todayIn(zone: string | undefined = panelZone, now: Date = new Date()): string {
+  return instantToWall(now, zone).slice(0, 10);
+}
+
+/** The short name of `zone` at `date` (`GMT+7`, `EST`), for labels. */
+export function zoneName(zone: string, date: Date = new Date(), locale = "en-US"): string {
+  try {
+    return new Intl.DateTimeFormat(locale, { timeZone: zone, timeZoneName: "short" })
+      .formatToParts(date).find((p) => p.type === "timeZoneName")?.value ?? zone;
+  } catch {
+    return zone;
+  }
+}

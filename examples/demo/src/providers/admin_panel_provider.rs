@@ -17,6 +17,10 @@ pub fn provider() -> AdminProvider {
         // The site's name, once set in Settings → Site (runtime branding).
         .branding(crate::admin::branding::SiteBranding)
         // #endregion branding
+        // #region timezone
+        // Instants are shown, entered and filtered in this zone (the database keeps UTC).
+        .timezone("Asia/Ho_Chi_Minh")
+        // #endregion timezone
         // #region media
         .media()
         .media_hook(crate::admin::media_hooks::MediaChanges)

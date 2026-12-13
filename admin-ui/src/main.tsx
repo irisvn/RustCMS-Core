@@ -10,6 +10,7 @@ import { setDateFormats, setLocale } from "@/i18n";
 import { initialLocale, onOtherTabChoice } from "@/i18n/preference";
 import { keys } from "@/api/queries";
 import { readConfig } from "@/lib/config";
+import { setTimeZone } from "@/lib/zone";
 import { loadExtensions } from "@/lib/widgets";
 import { applyTheme } from "@/lib/theme";
 import "./index.css";
@@ -18,6 +19,7 @@ const config = readConfig();
 applyTheme(config);
 setLocale(initialLocale(config.locales, config.locale));
 setDateFormats(config.dateFormat, config.dateTimeFormat);
+setTimeZone(config.timeZone);
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {

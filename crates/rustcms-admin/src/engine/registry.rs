@@ -246,12 +246,15 @@ pub trait DynResource: Send + Sync {
     /// The label of field `name` in the user's language.
     fn field_label(&self, ctx: &Ctx, name: &str) -> String;
     /// Counts the rows of `query` the user may list (and per date range).
+    /// `zone` is the panel's time zone: a date or local date-time field (no
+    /// zone) is compared with the ranges' clock times in it (UTC without one).
     async fn counted(
         &self,
         ctx: &Ctx,
         query: &ListQuery,
         date: Option<&str>,
         ranges: &[(chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>)],
+        zone: Option<chrono_tz::Tz>,
     ) -> AppResult<Counted>;
     /// How many records the user may list hold each of `parents` in `field`
     /// (count columns); empty when too many must be checked one by one.

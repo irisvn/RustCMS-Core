@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useApi, useSession } from "./context";
 import type { ExportView } from "./types";
+import { timeZone, todayIn } from "@/lib/zone";
 
 const enc = encodeURIComponent;
 
@@ -18,7 +19,8 @@ export function save(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-const fileName = (slug: string) => `${slug}-${new Date().toISOString().slice(0, 10)}.csv`;
+/** `slug-YYYY-MM-DD.csv`, today in the panel's time zone (else UTC, as the server names it). */
+const fileName = (slug: string) => `${slug}-${timeZone() ? todayIn() : new Date().toISOString().slice(0, 10)}.csv`;
 
 /** The list as shown now (`query`: the list's query string, without the page). */
 export function useExportNow(slug: string) {

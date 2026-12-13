@@ -134,6 +134,8 @@ pub(crate) struct Locales {
     pub(crate) date_format: Option<String>,
     /// How date-times are shown without a pattern of their own (`AdminProvider::datetime_format`).
     pub(crate) datetime_format: Option<String>,
+    /// The panel's time zone, an IANA name (`AdminProvider::timezone`).
+    pub(crate) time_zone: Option<String>,
 }
 
 /// What every page response needs.
@@ -376,6 +378,9 @@ fn render_index(
     if let Some(pattern) = &locales.datetime_format {
         config["dateTimeFormat"] = serde_json::json!(pattern);
     }
+    if let Some(zone) = &locales.time_zone {
+        config["timeZone"] = serde_json::json!(zone);
+    }
     config["brand"] = serde_json::json!(look.brand);
     config["theme"] = theme;
     if let Some(bytes) = socket_max_bytes {
@@ -415,6 +420,7 @@ mod tests {
             remember: false,
             date_format: None,
             datetime_format: None,
+            time_zone: None,
         }
     }
 
@@ -460,17 +466,20 @@ mod tests {
     }
 
     #[test]
-    fn index_carries_the_date_formats_declared() {
+    fn index_carries_the_date_formats_and_zone_declared() {
         let template = b"<head><!-- rustcms:config --></head>";
         let html = render_index(Some(template.as_slice().into()), "/admin", &[], &en(), &look(), TEN, None);
         assert!(!html.contains("ateFormat"), "{html}");
+        assert!(!html.contains("timeZone"), "{html}");
         let locales = Locales {
             date_format: Some("dd/MM/yyyy".into()),
             datetime_format: Some("HH:mm 'on' dd/MM/yyyy".into()),
+            time_zone: Some("Asia/Ho_Chi_Minh".into()),
             ..en()
         };
         let html = render_index(Some(template.as_slice().into()), "/admin", &[], &locales, &look(), TEN, None);
         assert!(html.contains("&quot;dateFormat&quot;:&quot;dd/MM/yyyy&quot;"), "{html}");
         assert!(html.contains("&quot;dateTimeFormat&quot;:&quot;HH:mm &#39;on&#39; dd/MM/yyyy&quot;"), "{html}");
+        assert!(html.contains("&quot;timeZone&quot;:&quot;Asia/Ho_Chi_Minh&quot;"), "{html}");
     }
 }

@@ -40,6 +40,7 @@ use serde_json::{Value, json};
 use crate::Data;
 use crate::context::Ctx;
 use crate::http::{AdminCtx, AdminPanel, idempotency_key, raw_body};
+use crate::panel::zone::PanelZone;
 use crate::registry::DynResource;
 use crate::resource::ListQuery;
 
@@ -71,6 +72,9 @@ pub enum CellKind {
     Json,
     /// Numbers, booleans, dates, keys: as they are.
     Plain,
+    /// An instant: RFC 3339 with the offset of the panel's time zone
+    /// (`AdminProvider::timezone`, ADR 0049), `Z` without one.
+    Instant,
 }
 
 /// Every export route as `(method, path)`.
@@ -144,9 +148,23 @@ fn header_line(columns: &[(String, CellKind)]) -> String {
     csv::line(columns.iter().map(|(name, _)| csv::header(name)))
 }
 
-/// The line of one record.
-fn row_line(columns: &[(String, CellKind)], record: &Data) -> String {
-    csv::line(columns.iter().map(|(name, kind)| csv::cell(record.get(name).unwrap_or(&Value::Null), *kind)))
+/// The line of one record, its instants in `zone`.
+fn row_line(columns: &[(String, CellKind)], record: &Data, zone: PanelZone) -> String {
+    csv::line(columns.iter().map(|(name, kind)| {
+        let value = record.get(name).unwrap_or(&Value::Null);
+        match (kind, value) {
+            (CellKind::Instant, Value::String(text)) => match DateTime::parse_from_rfc3339(text) {
+                Ok(at) => csv::cell(&json!(zone.rfc3339(at.with_timezone(&Utc), chrono::SecondsFormat::AutoSi)), *kind),
+                Err(_) => csv::cell(value, *kind),
+            },
+            _ => csv::cell(value, *kind),
+        }
+    }))
+}
+
+/// The panel's time zone (none when the provider did not bind one).
+fn zone_of(app: &AppState) -> PanelZone {
+    app.service::<PanelZone>().map(|z| *z).unwrap_or_default()
 }
 
 /// What the audit log keeps of a query: its shape, never searched or filtered values.
@@ -170,14 +188,14 @@ async fn audit_export(ctx: &Ctx, slug: &str, rows: usize, query: &ListQuery, exp
     Ok(())
 }
 
-fn csv_response(body: impl IntoResponse, slug: &str, len: Option<u64>) -> AppResult<Response> {
+fn csv_response(body: impl IntoResponse, slug: &str, len: Option<u64>, zone: PanelZone) -> AppResult<Response> {
     let mut response = body.into_response();
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/csv; charset=utf-8"));
     if let Some(len) = len {
         headers.insert(header::CONTENT_LENGTH, len.into());
     }
-    let date = Utc::now().format("%Y-%m-%d");
+    let date = zone.date(Utc::now()).format("%Y-%m-%d");
     headers.insert(header::CONTENT_DISPOSITION, crate::media::disposition(&format!("{slug}-{date}.csv"), false));
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("sandbox; default-src 'none'"));
@@ -192,6 +210,7 @@ fn too_large() -> AppError {
 
 /// `GET {resource}/export?{list query}`: the list now, as CSV.
 async fn export_now(
+    State(app): State<AppState>,
     AdminCtx(ctx): AdminCtx,
     Path(slug): Path<String>,
     Query(pairs): Query<Vec<(String, String)>>,
@@ -202,12 +221,13 @@ async fn export_now(
     let keys = resource.export_keys(&ctx, &query, SYNC_ROWS).await?;
     let columns = resource.export_columns(&ctx);
     let names: Vec<String> = columns.iter().map(|(n, _)| n.clone()).collect();
+    let zone = zone_of(&app);
     let mut body = header_line(&columns);
     let mut rows = 0;
     // A chunk at a time: only the file is kept, within its budget.
     for chunk in keys.chunks(100) {
         for (_, record) in resource.export_rows(&ctx, &query, chunk, &names).await? {
-            body.push_str(&row_line(&columns, &record));
+            body.push_str(&row_line(&columns, &record, zone));
             rows += 1;
             if body.len() > SYNC_BYTES {
                 return Err(too_large());
@@ -216,7 +236,7 @@ async fn export_now(
     }
     audit_export(&ctx, &slug, rows, &query, None).await?;
     let len = body.len() as u64;
-    csv_response(body, &slug, Some(len))
+    csv_response(body, &slug, Some(len), zone)
 }
 
 /// `POST {resource}/exports?{list query}` (no body, or `{}`): a background
@@ -385,7 +405,7 @@ async fn download(State(app): State<AppState>, AdminCtx(ctx): AdminCtx, Path(id)
     let key = row.storage_key.as_deref().ok_or_else(|| AppError::internal("export without a file"))?;
     let (body, len) = storage.open(&StorageKey::parse(key)?).await?;
     audit_export(&ctx, &row.resource, keys.len(), &query, Some(&row.id.to_string())).await?;
-    csv_response(body, &row.resource, Some(len))
+    csv_response(body, &row.resource, Some(len), zone_of(&app))
 }
 
 /// Builds a background export (`admin.export`).
@@ -543,6 +563,7 @@ async fn build(job: &JobCtx, row: &entity::Model) -> Result<(), Result<Refused, 
     let staged = Staged(storage.staging_dir().join(format!("export-{}-{}.csv", row.id, uuid::Uuid::now_v7())));
     let mut file = tokio::fs::File::create(&staged.0).await.map_err(internal)?;
     let mut bytes = 0usize;
+    let zone = zone_of(app);
     let text = header_line(&columns);
     bytes += text.len();
     file.write_all(text.as_bytes()).await.map_err(internal)?;
@@ -553,7 +574,7 @@ async fn build(job: &JobCtx, row: &entity::Model) -> Result<(), Result<Refused, 
         resource.admit_export(&ctx).await.map_err(refusal)?;
         let columns = fixed_columns(resource.as_ref(), &ctx, &fixed)?;
         for (key, record) in resource.export_rows(&ctx, &query, chunk, &names).await.map_err(refusal)? {
-            let text = row_line(&columns, &record);
+            let text = row_line(&columns, &record, zone);
             bytes += text.len();
             if bytes > MAX_BYTES {
                 return Err(Ok(Refused("too_large")));

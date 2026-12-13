@@ -22,6 +22,8 @@ export interface PanelConfig {
   /** How dates and date-times are shown without a pattern of their own (`AdminProvider::date_format`). */
   dateFormat?: string;
   dateTimeFormat?: string;
+  /** The IANA zone instants are shown, entered and filtered in (`AdminProvider::timezone`, ADR 0049). */
+  timeZone?: string;
   /** `[realtime]` as the server applies it: the largest socket message. */
   realtime?: { maxMessageBytes: number };
 }
@@ -40,6 +42,7 @@ export function readConfig(doc: Document = document): PanelConfig {
   const signIn = { passwordReset: false, remember: false };
   let realtime: PanelConfig["realtime"];
   const formats: Pick<PanelConfig, "dateFormat" | "dateTimeFormat"> = {};
+  let timeZone: string | undefined;
   if (raw) {
     try {
       const parsed = JSON.parse(raw) as Partial<PanelConfig>;
@@ -84,6 +87,8 @@ export function readConfig(doc: Document = document): PanelConfig {
         const pattern = parsed[key];
         if (typeof pattern === "string" && parsePattern(pattern) !== null) formats[key] = pattern;
       }
+      // An IANA name the server checked (letters, digits, `/`, `_`, `+`, `-`).
+      if (typeof parsed.timeZone === "string" && /^[A-Za-z0-9/_+-]{1,64}$/.test(parsed.timeZone)) timeZone = parsed.timeZone;
       const look = parsed.theme as Partial<NonNullable<PanelConfig["theme"]>> | undefined;
       const image = (path: unknown, kind: string) =>
         typeof path === "string" && new RegExp(`^assets/brand/${kind}\\?v=[0-9a-f]{8}$`).test(path) ? path : undefined;
@@ -103,6 +108,7 @@ export function readConfig(doc: Document = document): PanelConfig {
   const config: PanelConfig = { basePath, apiPath: `${basePath}/api`, extensions, locale, locales, brand, theme, signIn };
   if (realtime) config.realtime = realtime;
   Object.assign(config, formats);
+  if (timeZone) config.timeZone = timeZone;
   return config;
 }
 
