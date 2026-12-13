@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { instantToWall, setTimeZone, timeZone, todayIn, wallToInstant, zoneName } from "@/lib/zone";
 import { fromText, toText } from "@/lib/wire";
-import { dateOf, dayStart } from "@/renderers/table";
+import { dateOf, dayStart, nextDay } from "@/renderers/table";
 import { formatDateTime, formatWireDate, setLocale } from "@/i18n";
 import { readConfig } from "@/lib/config";
 
@@ -16,6 +16,10 @@ describe("panel time zone", () => {
     expect(instantToWall(new Date("2026-12-12T17:30:05Z"), "Asia/Ho_Chi_Minh")).toBe("2026-12-13T00:30:05");
     expect(instantToWall(new Date("0099-03-01T00:00:00Z"), "UTC")).toBe("0099-03-01T00:00:00");
     expect(wallToInstant("13/12/2026", "Asia/Ho_Chi_Minh")).toBeNull();
+    // Not a real time: refused, never rolled over.
+    expect(wallToInstant("2026-02-10T24:30", "Asia/Ho_Chi_Minh")).toBeNull();
+    expect(wallToInstant("2026-02-30", "Asia/Ho_Chi_Minh")).toBeNull();
+    expect(wallToInstant("2026-02-10T10:60")).toBeNull();
   });
 
   it("moves a skipped time forward and takes the first of a repeated one", () => {
@@ -68,6 +72,12 @@ describe("panel time zone", () => {
     expect(toText("instant", "2026-12-13T02:00:07Z")).toBe("2026-12-13T09:00:07");
     expect(fromText("instant", "2026-12-13T09:00")).toBe("2026-12-13T02:00:00Z");
     expect(fromText("instant", "2026-12-13T09:00:07")).toBe("2026-12-13T02:00:07Z");
+    // The second 01:30 of a night the clocks go back reads back as itself while untouched.
+    setTimeZone("America/New_York");
+    expect(toText("instant", "2026-11-01T06:30:00Z")).toBe("2026-11-01T01:30");
+    expect(fromText("instant", "2026-11-01T01:30")).toBe("2026-11-01T06:30:00Z");
+    expect(toText("instant", "2026-11-01T05:30:00Z")).toBe("2026-11-01T01:30");
+    expect(fromText("instant", "2026-11-01T01:30")).toBe("2026-11-01T05:30:00Z");
     // Local date-times have no zone.
     expect(fromText("local_datetime", "2026-12-13T09:00")).toBe("2026-12-13T09:00:00");
   });
@@ -78,6 +88,11 @@ describe("panel time zone", () => {
     expect(dayStart("local_datetime", "2026-12-13")).toBe("2026-12-13T00:00:00");
     expect(dateOf("instant", "2026-12-12T17:00:00.000Z")).toBe("2026-12-13");
     expect(dateOf("instant", "2026-12-13T17:00:00.000Z", true)).toBe("2026-12-13");
+    // Calendar days in any year, across months and leap days.
+    expect(nextDay("2026-02-28")).toBe("2026-03-01");
+    expect(nextDay("2028-02-28")).toBe("2028-02-29");
+    expect(nextDay("0099-12-31")).toBe("0100-01-01");
+    expect(dateOf("date", "0099-03-01", true)).toBe("0099-02-28");
   });
 
   it("shows instants in the zone", () => {

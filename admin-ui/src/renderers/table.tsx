@@ -112,14 +112,20 @@ const param = (field: string, op: string) => `filter[${field}][${op}]`;
 /** Query value of an option (strings raw, numbers as digits). */
 const optionParam = (value: JsonValue) => (typeof value === "string" ? value : JSON.stringify(value));
 
-const pad = (n: number) => String(n).padStart(2, "0");
-const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const pad = (n: number, width = 2) => String(n).padStart(width, "0");
 const timed = (kind: string) => kind === "instant" || kind === "local_datetime";
+
+/** The calendar day `days` after `date` (YYYY-MM-DD), in UTC (years 0–99 as they are). */
+function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split("-").map(Number);
+  const day = new Date(0);
+  day.setUTCFullYear(y!, m! - 1, d! + days);
+  return `${pad(day.getUTCFullYear(), 4)}-${pad(day.getUTCMonth() + 1)}-${pad(day.getUTCDate())}`;
+}
 
 /** The calendar day after `date` (YYYY-MM-DD). */
 function nextDay(date: string): string {
-  const [y, m, d] = date.split("-").map(Number);
-  return ymd(new Date(y!, m! - 1, d! + 1));
+  return addDays(date, 1);
 }
 
 /**
@@ -142,8 +148,7 @@ function dateOf(kind: string, bound: string | undefined, exclusiveEnd = false): 
     date = instantToWall(d).slice(0, 10);
   }
   if (!exclusiveEnd) return date;
-  const [y, m, d] = date.split("-").map(Number);
-  return ymd(new Date(y!, m! - 1, d! - 1));
+  return addDays(date, -1);
 }
 
 export { dayStart, nextDay, dateOf };
