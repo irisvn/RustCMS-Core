@@ -1,5 +1,9 @@
 // Table cells and filters from the table schema.
-import { Check, X } from "lucide-react";
+import { Check, ImageOff, X } from "lucide-react";
+import { useState } from "react";
+import { usePanelConfig } from "@/api/context";
+import { mediaUrl } from "@/lib/rich-text";
+import { useMediaViewer } from "./media";
 import { type ColumnSchema, type DateRangeSchema, type Envelope, type FilterSchema, type JsonValue, NONE_OPTION } from "@/api/types";
 import { Badge, badgeColor } from "@/components/ui/badge";
 import { Input, NativeSelect } from "@/components/ui/input";
@@ -11,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { RelationSelect } from "./relation-select";
 import { ScriptView } from "@/components/custom";
 
-export const KNOWN_COLUMNS = new Set(["text", "badge", "boolean", "date"]);
+export const KNOWN_COLUMNS = new Set(["text", "badge", "boolean", "date", "image"]);
 
 /** Classes of a column's header and cells: hidden below its breakpoint (static classes, CSS only). */
 const HIDE_BELOW: Record<string, string> = { sm: "hidden sm:table-cell", md: "hidden md:table-cell", lg: "hidden lg:table-cell" };
@@ -76,6 +80,8 @@ function DefaultCell({ column, record, value }: { column: ColumnSchema; record: 
       );
     case "date":
       return <span className="whitespace-nowrap"><DateValue column={column} value={value} /></span>;
+    case "image":
+      return <ImageCell column={column} value={value} />;
     default:
       // "text" and unknown (newer) column types; a list with labels as its labels.
       if (value === null || value === undefined) return <span className="line-clamp-2" />;
@@ -104,6 +110,60 @@ function DateValue({ column, value }: { column: ColumnSchema; value: unknown }) 
   else if (kind === "local_datetime") text = value.replace("T", " ").slice(0, 16);
   else text = value;
   return <time dateTime={value}>{text}</time>;
+}
+
+/**
+ * Images of a media field (vocabulary 29): the first `limit` of a list, then
+ * `+n`. A file that does not load (not an image, not visible to the user,
+ * deleted) is a gray box, with no other request. Clicking an image opens the
+ * viewer over the cell's images.
+ */
+function ImageCell({ column, value }: { column: ColumnSchema; value: JsonValue | undefined }) {
+  const t = useT();
+  const { apiPath } = usePanelConfig();
+  const ids = (Array.isArray(value) ? value : value ? [value] : []).filter((id): id is string => typeof id === "string");
+  const shown = ids.slice(0, Array.isArray(value) ? Math.max(1, column.limit ?? 3) : 1);
+  // The viewer goes through every image of the cell, those behind `+n` too,
+  // unless the field's upload has `preview(false)`.
+  const viewer = useMediaViewer(ids, {}, column.preview !== false);
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
+  if (shown.length === 0) return null;
+  const size = { width: column.size ?? 40, height: column.size ?? 40 };
+  return (
+    <span className="flex items-center gap-1">
+      {shown.map((id, i) =>
+        failed.has(id) ? (
+          <span key={`${id}-${i}`} role="img" aria-label={t("media.unavailable")} style={size}
+            className="inline-flex shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+            <ImageOff className="size-4" aria-hidden="true" />
+          </span>
+        ) : (
+          !viewer.open ? (
+            <img key={`${id}-${i}`} src={mediaUrl(apiPath, id)} alt="" loading="lazy" decoding="async" style={size}
+              className="shrink-0 rounded-md border border-border object-cover"
+              onError={() => setFailed((all) => new Set(all).add(id))} />
+          ) : (
+          <button key={`${id}-${i}`} type="button" aria-label={t("viewer.open", { name: t("viewer.image") })}
+            className="shrink-0 cursor-zoom-in rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={(e) => {
+              // The image, not the row.
+              e.stopPropagation();
+              viewer.open?.(id);
+            }}>
+            <img src={mediaUrl(apiPath, id)} alt="" loading="lazy" decoding="async" style={size}
+              className="rounded-md border border-border object-cover"
+              onError={() => {
+                setFailed((all) => new Set(all).add(id));
+                viewer.notImage(id);
+              }} />
+          </button>
+          )
+        ),
+      )}
+      {ids.length > shown.length && <span className="text-xs text-muted-foreground">{t("table.moreImages", { n: String(ids.length - shown.length) })}</span>}
+      {viewer.viewer}
+    </span>
+  );
 }
 
 /** Query-string parameters of a filter, as `filter[field][op]` → value. */

@@ -174,7 +174,9 @@ function RecentValue({ column, record }: { column: RecentColumn; record: RecentR
   if (option !== undefined && !column.column?.cell) return <>{option}</>;
   if (column.column && !column.column.relationship) {
     const envelope = { key: record.key, title: record.title, abilities: {}, data, labels: {} } as Envelope;
-    return <span className="inline-flex align-middle [&_.line-clamp-2]:inline"><Cell column={column.column} record={envelope} /></span>;
+    // An image column in a line of text: one small image.
+    const shown = column.column.type === "image" ? { ...column.column, size: 20, limit: 1 } : column.column;
+    return <span className="inline-flex align-middle [&_.line-clamp-2]:inline"><Cell column={shown} record={envelope} /></span>;
   }
   if (typeof value === "string" && isDateKind(column.valueType)) {
     return <time dateTime={value}>{formatWireDate(column.valueType, value) ?? value}</time>;

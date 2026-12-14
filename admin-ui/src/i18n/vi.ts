@@ -649,6 +649,7 @@ export const vi: Record<keyof typeof en, string> = {
   "ability.delete": "Xoá",
   "ability.restore": "Khôi phục",
   "ability.force_delete": "Xoá vĩnh viễn",
+  "table.moreImages": "+{n}",
   "filter.any": "Tất cả",
   "filter.from": "{filter} từ",
   "filter.until": "{filter} đến",

@@ -882,6 +882,16 @@
         "sortable": false,
         "type": "text",
         "valueType": "json"
+      },
+      {
+        "label": "Photo",
+        "name": "photo",
+        "preview": false,
+        "searchable": false,
+        "size": 48,
+        "sortable": false,
+        "type": "image",
+        "valueType": "uuid"
       }
     ],
     "defaultSort": "name",

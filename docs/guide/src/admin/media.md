@@ -224,7 +224,7 @@ indexed with the upload time).
 ## The image viewer
 
 A click on an image opens it over the page, wherever the panel shows one: the
-fields of a form, `MediaEntry` on a view page, images in rich text read on a
+fields of a form, [image columns](tables.md#images) of lists, `MediaEntry` on a view page, images in rich text read on a
 view page, the Media page and its records, and the picker's magnifier. The
 viewer:
 
@@ -320,7 +320,8 @@ Media trashed later shows as unavailable in records that reference it.
 
 A referenced file the user cannot load (missing, trashed, or not visible
 to them) shows as a "File unavailable" chip, in file fields and in rich
-text alike.
+text alike. In lists, `ImageColumn::make("cover")` shows a media field's
+images ([image columns](tables.md#images)).
 
 Files and documents in [repeater rows](forms.md#repeaters) are checked the
 same way, once per save with the record's own: a JSON row's file upload takes

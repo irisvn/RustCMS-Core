@@ -428,6 +428,11 @@ impl<R: Resource> ResourceAdapter<R> {
         let field = |name: &str| fields.iter().find(|f| f.name == name);
         for column in &table_ui.columns {
             if let Some(relation) = column.counts {
+                assert!(
+                    column.kind != crate::ui::ColumnType::Image && column.size.is_none() && column.limit.is_none(),
+                    "resource `{slug}`: count column `{}` is not an image column (no size or limit)",
+                    column.name
+                );
                 // A count of a relation: the column is named by itself, never a field.
                 assert!(
                     field(&column.name).is_none(),
@@ -462,6 +467,7 @@ impl<R: Resource> ResourceAdapter<R> {
                 "resource `{slug}`: encrypted field `{}` cannot be a table column",
                 column.name
             );
+            check_image_column(slug, column, field(&column.name).and_then(|f| f.media.as_ref()).map(|m| m.multiple));
         }
         let owner = format!("resource `{slug}`");
         for column in &mut table_ui.columns {
@@ -759,6 +765,44 @@ fn normalize_default(kind: FieldKind, value: serde_json::Value) -> Option<serde_
         return None;
     }
     kind.decode(&value).is_ok().then_some(value)
+}
+
+/// An image column shows a media field, without what other columns take;
+/// `size` and `limit` belong to image columns, within their bounds.
+/// `media`: whether the field holds a list of media, `None` without media.
+fn check_image_column(slug: &str, column: &crate::ui::TableColumn, media: Option<bool>) {
+    let name = &column.name;
+    if column.kind != crate::ui::ColumnType::Image {
+        assert!(
+            column.size.is_none() && column.limit.is_none(),
+            "resource `{slug}`: column `{name}`: size() and limit() need an image column"
+        );
+        return;
+    }
+    let Some(list) = media else {
+        panic!("resource `{slug}`: image column `{name}` needs a media() or media_list() field");
+    };
+    assert!(
+        list || column.limit.is_none(),
+        "resource `{slug}`: image column `{name}`: limit() needs a media_list() field"
+    );
+    assert!(
+        !column.count
+            && column.cell.is_none()
+            && column.options.is_empty()
+            && !column.raw
+            && column.colors.is_empty()
+            && column.date_format.is_none(),
+        "resource `{slug}`: image column `{name}` takes no count, cell, options, raw, color or date format"
+    );
+    assert!(
+        column.size.is_none_or(|s| (16..=160).contains(&s)),
+        "resource `{slug}`: image column `{name}`: size is 16 to 160 pixels"
+    );
+    assert!(
+        column.limit.is_none_or(|l| (1..=10).contains(&l)),
+        "resource `{slug}`: image column `{name}`: limit is 1 to 10 images"
+    );
 }
 
 /// A filter's default suits its type and options; presets only on date ranges.

@@ -650,6 +650,7 @@ export const en = {
   "ability.delete": "Delete",
   "ability.restore": "Restore",
   "ability.force_delete": "Delete for good",
+  "table.moreImages": "+{n}",
   "filter.any": "Any",
   "filter.from": "{filter} from",
   "filter.until": "{filter} until",
