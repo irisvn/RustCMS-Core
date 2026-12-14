@@ -275,7 +275,7 @@ db_test!(virtual_fields_are_inputs_of_their_own_kind, |db: TestDb| async move {
     let questions = registry.get("questions").unwrap().clone();
 
     let create = serde_json::to_value(questions.schema(&ctx, SchemaOperation::Create, None).await.unwrap()).unwrap();
-    assert_eq!(create["vocabularyVersion"], json!(28));
+    assert_eq!(create["vocabularyVersion"], json!(29));
     let answers = input(&create, "answers").expect("the virtual field is in the create form");
     assert_eq!(answers["type"], json!("virtual"));
     assert_eq!(answers["widget"], json!("acme/answers"));
