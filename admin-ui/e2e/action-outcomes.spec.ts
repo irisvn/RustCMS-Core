@@ -5,7 +5,7 @@ import { createPost, trashPost } from "./records";
 test("an action shows its message and opens its page in a new tab", async ({ page, watch: _ }) => {
   await signIn(page, "admin@example.test");
   const key = await createPost(page, "Outcome preview", false);
-  await page.goto("/admin/r/posts?search=Outcome+preview");
+  await page.goto("/admin/r/posts?filters=none&search=Outcome+preview");
   const row = page.getByRole("row").filter({ has: page.getByRole("cell", { name: "Outcome preview", exact: true }) });
   await row.getByRole("button", { name: "More actions for Outcome preview" }).click();
   const opened = page.context().waitForEvent("page");

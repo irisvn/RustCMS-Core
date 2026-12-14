@@ -213,7 +213,7 @@ test("desktop sidebar collapses without losing accessible resource links", async
 
 test("clear filters preserves search, sorting and page size while resetting the page", async ({ page, watch: _ }) => {
   await signIn(page, "admin@example.test");
-  await page.goto("/admin/r/posts?search=Post&sort=-title&per_page=10&page=2&filter%5Bpublished%5D%5Beq%5D=false");
+  await page.goto("/admin/r/posts?filters=none&search=Post&sort=-title&per_page=10&page=2&filter%5Bpublished%5D%5Beq%5D=false");
   await expect(page.getByText("Page 2 of 2 · 15 records", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: /Filters/, exact: true }).click();
   await expect(page.getByRole("combobox", { name: "Published" })).toBeHidden();
@@ -234,7 +234,7 @@ test("clear filters preserves search, sorting and page size while resetting the 
 
 test("select all exposes mixed state and selection resets with the shown rows", async ({ page, watch: _ }) => {
   await signIn(page, "admin@example.test");
-  await page.goto("/admin/r/posts?per_page=10");
+  await page.goto("/admin/r/posts?filters=none&per_page=10");
   await expect(page.getByText("Page 1 of 3 · 30 records", { exact: true })).toBeVisible();
   const selectAll = page.getByRole("checkbox", { name: "Select all", exact: true });
   const rowSelections = page.getByRole("table").locator("tbody").getByRole("checkbox");
@@ -259,7 +259,7 @@ test("select all exposes mixed state and selection resets with the shown rows", 
 
 test("keyboard skip link focuses main without changing the current route or query", async ({ page, watch: _ }) => {
   await signIn(page, "admin@example.test");
-  await page.goto("/admin/r/posts?search=Post");
+  await page.goto("/admin/r/posts?filters=none&search=Post");
   await expect(page.getByRole("heading", { name: "Posts", exact: true })).toBeVisible();
   const currentUrl = page.url();
   await page.keyboard.press("Tab");

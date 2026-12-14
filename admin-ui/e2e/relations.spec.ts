@@ -41,7 +41,7 @@ test("a custom widget and a has-many relation on the category page", async ({ pa
   await expect(posts.getByText(title)).toBeVisible();
 
   // Leave nothing behind: the post (trash, then for good), then the category.
-  await page.goto(`/admin/r/posts?search=${encodeURIComponent(title)}`);
+  await page.goto(`/admin/r/posts?filters=none&search=${encodeURIComponent(title)}`);
   await page.getByRole("row", { name: title }).getByRole("button", { name: "Delete" }).click();
   await page.getByRole("button", { name: "Confirm" }).click();
   // Trashed (the list no longer shows it) before the trash is listed.

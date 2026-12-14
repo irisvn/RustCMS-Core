@@ -2,6 +2,8 @@
 //! they may read and write.
 
 use super::*;
+use crate::schema::{DateRangeSchema, FilterDefaultSchema};
+use crate::tables::{DateRange, FilterDefault, FilterType, Span};
 
 impl<R: Resource> ResourceAdapter<R> {
     /// Relations the user may list, and what they may do through them on the
@@ -146,6 +148,10 @@ impl<R: Resource> ResourceAdapter<R> {
             out.extend(filter.label.clone().or_else(|| field_label(&filter.name)));
             out.extend(filter.options.iter().map(|o| o.label.clone()));
             out.extend(filter.none.clone());
+            out.extend(filter.presets.iter().flatten().filter_map(|r| r.label.clone()));
+            if let Some(crate::tables::FilterDefault::Range(range)) = &filter.default {
+                out.extend(range.label.clone());
+            }
         }
         // Messages of declared unique constraints (translated when they fire).
         out.extend(self.meta.constraints.iter().map(|c| c.message.clone()));
@@ -718,6 +724,26 @@ impl<R: Resource> ResourceAdapter<R> {
                     options: self.options_of(ctx, &f.name, &f.options),
                     relationship: field.belongs_to.map(|resource| Relationship { resource }),
                     none: f.none.as_deref().map(|label| ctx.t_in(R::SLUG, label)),
+                    default: f.default.as_ref().map(|value| match value {
+                        FilterDefault::Values(values) => {
+                            FilterDefaultSchema { values: Some(values.clone()), eq: None, range: None }
+                        }
+                        FilterDefault::Bool(value) => {
+                            FilterDefaultSchema { values: None, eq: Some(*value), range: None }
+                        }
+                        FilterDefault::Range(range) => {
+                            FilterDefaultSchema { values: None, eq: None, range: Some(date_range(ctx, R::SLUG, range)) }
+                        }
+                    }),
+                    presets: match (f.kind, &f.presets) {
+                        (FilterType::DateRange, Some(ranges)) => {
+                            ranges.iter().map(|r| date_range(ctx, R::SLUG, r)).collect()
+                        }
+                        (FilterType::DateRange, None) => {
+                            DateRange::standard_presets().iter().map(|r| date_range(ctx, R::SLUG, r)).collect()
+                        }
+                        _ => Vec::new(),
+                    },
                 }
             })
             .collect();
@@ -880,4 +906,27 @@ pub(crate) fn rich_node_schemas(
                 .collect(),
         })
         .collect()
+}
+
+/// The wire form of a date range (labels translated in the resource's scope).
+fn date_range(ctx: &Ctx, slug: &str, range: &DateRange) -> DateRangeSchema {
+    let relative = |name: &'static str, days: Option<u32>| DateRangeSchema {
+        relative: Some(name),
+        days,
+        ..DateRangeSchema::default()
+    };
+    let mut schema = match range.span {
+        Span::Today => relative("today", None),
+        Span::ThisWeek => relative("this_week", None),
+        Span::ThisMonth => relative("this_month", None),
+        Span::ThisYear => relative("this_year", None),
+        Span::LastDays(days) => relative("last_days", Some(days)),
+        Span::Fixed { from, until } => DateRangeSchema {
+            from: from.map(|d| d.to_string()),
+            until: until.map(|d| d.to_string()),
+            ..DateRangeSchema::default()
+        },
+    };
+    schema.label = range.label.as_deref().map(|label| ctx.t_in(slug, label));
+    schema
 }

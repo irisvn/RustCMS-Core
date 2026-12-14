@@ -31,7 +31,7 @@ test("a reaction fills a new row of a category's posts", async ({ page, watch: _
   await rows.nth(0).getByRole("button", { name: "Remove" }).click();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page).toHaveURL(url);
-  await page.goto(`/admin/r/posts?search=${encodeURIComponent(title)}`);
+  await page.goto(`/admin/r/posts?filters=none&search=${encodeURIComponent(title)}`);
   await page.getByLabel("Trashed records").selectOption("only");
   await page.getByRole("row", { name: title }).getByRole("button", { name: "Delete permanently" }).click();
   await page.getByRole("button", { name: "Confirm" }).click();

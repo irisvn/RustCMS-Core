@@ -40,7 +40,7 @@ test("the posts list shows publication times with the column's pattern", async (
   await signIn(page, "admin@example.test");
   const key = await createPost(page, "Patterned post", true);
   try {
-    await page.goto("/admin/r/posts?search=Patterned+post");
+    await page.goto("/admin/r/posts?filters=none&search=Patterned+post");
     const time = page.getByRole("row", { name: /Patterned post/ }).locator("time");
     await expect(time).toHaveCount(1);
     // `MMM d, yyyy, h:mm a`: plain spaces (the language's default style puts a narrow one before AM/PM).

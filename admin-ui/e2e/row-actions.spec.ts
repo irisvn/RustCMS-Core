@@ -6,7 +6,7 @@ test("a row shows its one labelled action, decided per record by the server", as
   await signIn(page, "admin@example.test");
   const live = await createPost(page, "Row actions live", true);
   const draft = await createPost(page, "Row actions draft", false);
-  await page.goto("/admin/r/posts?search=Row+actions&sort=title");
+  await page.goto("/admin/r/posts?filters=none&search=Row+actions&sort=title");
   const row = (title: string) => page.getByRole("row").filter({ has: page.getByRole("cell", { name: title, exact: true }) });
   // Published: Unpublish is its labelled action; a draft is not offered it.
   await expect(row("Row actions live").getByRole("button", { name: "Unpublish" })).toBeVisible();

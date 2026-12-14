@@ -15,6 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NativeSelect } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/misc";
 import { errorText, issueText, show, type Text, useT } from "@/i18n";
+import { NO_FILTERS } from "./list";
 
 function reason(t: ReturnType<typeof useT>, code: string): string {
   switch (code) {
@@ -124,7 +125,7 @@ export function ImportPage({ slug }: { slug: string }) {
       <PageHeader
         title={t("import.title", { resource: resource.pluralLabel })}
         description={t("import.description")}
-        actions={<Link to="/r/$slug" params={{ slug }} className={buttonVariants({ variant: "outline" })}>{t("import.back")}</Link>}
+        actions={<Link to="/r/$slug" params={{ slug }} search={NO_FILTERS} className={buttonVariants({ variant: "outline" })}>{t("import.back")}</Link>}
       />
       {failure && <Alert variant="destructive">{show(failure)}</Alert>}
 

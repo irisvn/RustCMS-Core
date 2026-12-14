@@ -1,0 +1,61 @@
+# ADR 0050: Filter defaults and date presets
+
+- Status: accepted (unreleased)
+- Date: 2026-12-14
+
+## Context
+
+A list always opened unfiltered. An application wanting its users to start on
+"this year's records" (a school year, an accounting year) had no way to say
+so, and a date range filter had to be filled in day by day.
+
+Filament has `->default()` on filters (applied when the table opens, kept in
+the session) and `DateRangePicker` presets in plugins.
+
+## Decision
+
+1. **`TableFilter::default(value)`**: one option of a `SelectFilter` (the
+   panel's select shows one value; checked against its options at boot, no
+   comma since `in` lists are split on commas, `~none` with `.none()`; refused on a
+   `belongs_to` filter, which picks records), `true`/`false` of a
+   `TernaryFilter`, a `DateRange` of a `DateRangeFilter`. A value that does not
+   suit the filter type panics at boot.
+2. **`DateRange`**: relative ranges `today()`, `this_week()` (Monday to
+   Sunday), `this_month()`, `this_year()` (whole periods, later days
+   included), `last_days(n)` (ending today), and fixed ones `between`, `from`,
+   `until` (`NaiveDate`, both bounds included). The schema carries the range,
+   not its days: the SPA works them out from today in the panel's zone (ADR
+   0049; else the browser's) and turns them into `gte`/`lt` like a filter the
+   user fills in. The server never computes "today" for a list.
+3. **Applied by the SPA, in the address**: a list opened with no
+   `filter[...]`, `search` or `trashed` parameter (a link that searches or
+   opens the trash asks for all matches) gets its defaults written into the URL (replacing
+   the entry) before any records are asked for. They are then ordinary
+   filters: counted in the badge, exported, shared in links, changed or
+   cleared by the user. The API has no defaults: a client sees what it asks
+   for.
+4. **Cleared stays cleared**: when the user removes the last filter of a list
+   that has defaults, the URL gets `filters=none`, so reloading or going back
+   does not apply them again. A bare link (the menu, a record's breadcrumb)
+   opens the list with its defaults again. The import page's link back carries
+   `filters=none` so freshly imported records are not hidden.
+5. **Presets**: `DateRangeFilter::presets([..])` sets quick-range buttons
+   (default: today, last 7 and 30 days, this month, this year; `[]` none).
+   Relative ranges are named by the SPA in the user's language; a
+   `DateRange::label("..")` is translated in the resource's scope like other
+   labels.
+6. Schema (vocabulary 29): `FilterSchema.default` (`{ in }`, `{ eq }` or
+   `{ range }`) and `FilterSchema.presets`, both left out with filters of
+   unreadable fields.
+
+## Consequences
+
+- A list with defaults waits for its schema before asking for records (one
+  round trip on the first visit; the schema is cached after).
+- Records outside the default are hidden until the user clears it: a demo
+  default `this_year()` on `published_at` hides drafts (no date). Applications
+  choose defaults knowing that.
+- Relative defaults use today's date when applied, not when the schema
+  loaded (a tab left open past midnight).
+- Not done: defaults on `belongs_to` filters, a "reset to defaults" button,
+  a server-side `custom` range.

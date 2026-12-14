@@ -547,6 +547,7 @@ impl<R: Resource> ResourceAdapter<R> {
                  nullable column (a `belongs_to` filter picks records)",
                 filter.name
             );
+            check_filter_default(slug, filter, field(&filter.name).is_some_and(|f| f.belongs_to.is_some()));
         }
         if let Some(sort) = &table_ui.default_sort {
             let name = sort.trim_start_matches('-');
@@ -758,6 +759,41 @@ fn normalize_default(kind: FieldKind, value: serde_json::Value) -> Option<serde_
         return None;
     }
     kind.decode(&value).is_ok().then_some(value)
+}
+
+/// A filter's default suits its type and options; presets only on date ranges.
+fn check_filter_default(slug: &str, filter: &crate::ui::TableFilter, belongs_to: bool) {
+    use crate::ui::{FilterDefault, FilterType, NONE_OPTION};
+    let name = &filter.name;
+    assert!(
+        filter.presets.is_none() || filter.kind == FilterType::DateRange,
+        "resource `{slug}`: filter `{name}` has presets but is not a date range filter"
+    );
+    let Some(default) = &filter.default else { return };
+    match (filter.kind, default) {
+        (FilterType::Select, FilterDefault::Values(values)) => {
+            assert!(!belongs_to, "resource `{slug}`: filter `{name}` picks records and takes no default");
+            // The panel's select shows one value; `in` lists are split on commas.
+            assert!(
+                values.len() == 1 && !values[0].contains(','),
+                "resource `{slug}`: filter `{name}` starts at one option (without a comma), not {values:?}"
+            );
+            // Query values: strings as written, other JSON (numbers, booleans) as text.
+            let query = |value: &serde_json::Value| match value {
+                serde_json::Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            for value in values {
+                assert!(
+                    filter.options.iter().any(|o| query(&o.value) == *value)
+                        || value == NONE_OPTION && filter.none.is_some(),
+                    "resource `{slug}`: default `{value}` of filter `{name}` is not one of its options"
+                );
+            }
+        }
+        (FilterType::Ternary, FilterDefault::Bool(_)) | (FilterType::DateRange, FilterDefault::Range(_)) => {}
+        (kind, default) => panic!("resource `{slug}`: filter `{name}` ({kind:?}) cannot start at {default:?}"),
+    }
 }
 
 /// One input per field, by column type.

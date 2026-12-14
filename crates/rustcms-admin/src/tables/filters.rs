@@ -1,5 +1,6 @@
 //! Table filters (`SelectFilter`, `TernaryFilter`, `DateRangeFilter`).
 
+use chrono::NaiveDate;
 use serde_json::Value as Json;
 
 use crate::forms::SelectOption;
@@ -26,6 +27,10 @@ pub struct TableFilter {
     pub(crate) options: Vec<SelectOption>,
     /// Label of the "no value" option (select filters on a nullable column).
     pub(crate) none: Option<String>,
+    /// Applied when the list opens without filters ([`TableFilter::default`]).
+    pub(crate) default: Option<FilterDefault>,
+    /// Quick ranges of a date range filter (`None`: [`DateRange::standard_presets`]).
+    pub(crate) presets: Option<Vec<DateRange>>,
 }
 
 /// The value of a select filter's "no value" option in `in` lists
@@ -34,7 +39,7 @@ pub const NONE_OPTION: &str = "~none";
 
 impl TableFilter {
     fn new(name: impl Into<String>, kind: FilterType) -> Self {
-        Self { name: name.into(), kind, label: None, options: Vec::new(), none: None }
+        Self { name: name.into(), kind, label: None, options: Vec::new(), none: None, default: None, presets: None }
     }
 
     /// Label (default: the field name, humanized).
@@ -60,6 +65,155 @@ impl TableFilter {
     pub fn none(mut self, label: impl Into<String>) -> Self {
         self.none = Some(label.into());
         self
+    }
+
+    /// The value the list starts with when it opens from a link without
+    /// filters, search or trash choice (the menu): one option of a select
+    /// filter (`["published"]`, [`NONE_OPTION`] with [`TableFilter::none`]), `true`
+    /// or `false` for a ternary filter, a [`DateRange`] for a date range
+    /// filter (`DateRange::this_year()`). It is an ordinary filter the user
+    /// can change or clear; a list whose filters were cleared stays cleared
+    /// until it is opened again from a link without filters.
+    ///
+    /// # Panics
+    /// At boot, when the value does not suit the filter type, a select value
+    /// is not exactly one of the filter's options (without a comma), or the filter is a `belongs_to`
+    /// filter (it picks records).
+    pub fn default(mut self, value: impl Into<FilterDefault>) -> Self {
+        self.default = Some(value.into());
+        self
+    }
+
+    /// Quick ranges offered by a date range filter, in this order (default:
+    /// [`DateRange::standard_presets`]; `[]` offers none).
+    ///
+    /// # Panics
+    /// At boot, on a filter that is not a date range filter.
+    pub fn presets(mut self, ranges: impl IntoIterator<Item = DateRange>) -> Self {
+        self.presets = Some(ranges.into_iter().collect());
+        self
+    }
+}
+
+/// The starting value of a filter ([`TableFilter::default`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FilterDefault {
+    /// One option of a select filter (query value: strings as written, numbers as digits).
+    Values(Vec<String>),
+    /// Yes or no of a ternary filter.
+    Bool(bool),
+    /// Range of a date range filter.
+    Range(DateRange),
+}
+
+impl<S: Into<String>, const N: usize> From<[S; N]> for FilterDefault {
+    fn from(values: [S; N]) -> Self {
+        Self::Values(values.into_iter().map(Into::into).collect())
+    }
+}
+
+impl<S: Into<String>> From<Vec<S>> for FilterDefault {
+    fn from(values: Vec<S>) -> Self {
+        Self::Values(values.into_iter().map(Into::into).collect())
+    }
+}
+
+impl From<bool> for FilterDefault {
+    fn from(value: bool) -> Self {
+        Self::Bool(value)
+    }
+}
+
+impl From<DateRange> for FilterDefault {
+    fn from(range: DateRange) -> Self {
+        Self::Range(range)
+    }
+}
+
+/// A range of calendar days for a date range filter: relative ones
+/// (`this_year()`) are worked out by the browser when applied, from today in
+/// the panel's time zone (else the browser's); weeks start on Monday.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DateRange {
+    pub(crate) span: Span,
+    pub(crate) label: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Span {
+    Today,
+    ThisWeek,
+    ThisMonth,
+    ThisYear,
+    LastDays(u32),
+    Fixed { from: Option<NaiveDate>, until: Option<NaiveDate> },
+}
+
+impl DateRange {
+    fn of(span: Span) -> Self {
+        Self { span, label: None }
+    }
+
+    /// Today.
+    pub fn today() -> Self {
+        Self::of(Span::Today)
+    }
+
+    /// This week, Monday to Sunday.
+    pub fn this_week() -> Self {
+        Self::of(Span::ThisWeek)
+    }
+
+    /// This month, from the first to its last day.
+    pub fn this_month() -> Self {
+        Self::of(Span::ThisMonth)
+    }
+
+    /// This year, 1 January to 31 December.
+    pub fn this_year() -> Self {
+        Self::of(Span::ThisYear)
+    }
+
+    /// Today and the `days − 1` days before it (`last_days(7)`: a week).
+    ///
+    /// # Panics
+    /// When `days` is 0.
+    pub fn last_days(days: u32) -> Self {
+        assert!(days > 0, "DateRange::last_days needs at least one day");
+        Self::of(Span::LastDays(days))
+    }
+
+    /// From `from` until `until`, both included.
+    ///
+    /// # Panics
+    /// When `from` is after `until`.
+    pub fn between(from: NaiveDate, until: NaiveDate) -> Self {
+        assert!(from <= until, "DateRange::between: {from} is after {until}");
+        Self::of(Span::Fixed { from: Some(from), until: Some(until) })
+    }
+
+    /// From `date` on.
+    pub fn from(date: NaiveDate) -> Self {
+        Self::of(Span::Fixed { from: Some(date), until: None })
+    }
+
+    /// Until `date`, included.
+    pub fn until(date: NaiveDate) -> Self {
+        Self::of(Span::Fixed { from: None, until: Some(date) })
+    }
+
+    /// Text of its quick-range button (translated like other labels; by
+    /// default the panel names relative ranges and shows fixed ones' days).
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// The quick ranges of a date range filter without
+    /// [`TableFilter::presets`]: today, the last 7 and 30 days, this month,
+    /// this year.
+    pub fn standard_presets() -> Vec<Self> {
+        vec![Self::today(), Self::last_days(7), Self::last_days(30), Self::this_month(), Self::this_year()]
     }
 }
 

@@ -35,7 +35,7 @@ test("instants are entered, shown and filtered in the panel's time zone", async 
     }).toBe("2026-12-13T03:15:00.000Z");
 
     // The list shows the zone's clock (`MMM d, yyyy, h:mm a`).
-    await page.goto(`/admin/r/posts?search=${tag}`);
+    await page.goto(`/admin/r/posts?filters=none&search=${tag}`);
     await expect(page.getByRole("row", { name: /Zoned morning/ }).locator("time")).toHaveText("Dec 13, 2026, 10:15 AM");
     await expect(page.getByRole("row", { name: /Zoned night/ }).locator("time")).toHaveText("Dec 13, 2026, 12:30 AM");
 

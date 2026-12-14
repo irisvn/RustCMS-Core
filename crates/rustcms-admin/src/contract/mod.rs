@@ -13,7 +13,7 @@ use crate::ui::{
 /// Version of the schema structure.
 pub const SCHEMA_VERSION: u32 = 2;
 /// Version of the component, column and filter vocabulary.
-pub const VOCABULARY_VERSION: u32 = 28;
+pub const VOCABULARY_VERSION: u32 = 29;
 
 /// Navigation entry and identity of a resource.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -867,6 +867,63 @@ pub struct FilterSchema {
     #[cfg_attr(feature = "ts", ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub none: Option<String>,
+    /// Value applied when the list opens without filters (vocabulary 29).
+    #[cfg_attr(feature = "ts", ts(optional))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default: Option<FilterDefaultSchema>,
+    /// Quick ranges of a date range filter, in order (vocabulary 29).
+    #[cfg_attr(feature = "ts", ts(as = "Option<Vec<DateRangeSchema>>", optional))]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub presets: Vec<DateRangeSchema>,
+}
+
+/// A range of days of a date range filter: `relative` to today in the
+/// panel's zone (`today`, `this_week` from Monday, `this_month`,
+/// `this_year`, `last_days` with `days`), else fixed `from`/`until`
+/// (`YYYY-MM-DD`, both included, either may be absent).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct DateRangeSchema {
+    /// Button text declared by the application (else the client names it).
+    #[cfg_attr(feature = "ts", ts(optional))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Range relative to today.
+    #[cfg_attr(feature = "ts", ts(optional))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relative: Option<&'static str>,
+    /// Number of days of `last_days`.
+    #[cfg_attr(feature = "ts", ts(optional))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub days: Option<u32>,
+    /// First day of a fixed range.
+    #[cfg_attr(feature = "ts", ts(optional))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// Last day of a fixed range (included).
+    #[cfg_attr(feature = "ts", ts(optional))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
+}
+
+/// Starting value of a filter: `in` (select), `eq` (ternary) or `range` (date range).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct FilterDefaultSchema {
+    /// Options of a select filter, as query values.
+    #[cfg_attr(feature = "ts", ts(optional))]
+    #[serde(rename = "in", skip_serializing_if = "Option::is_none")]
+    pub values: Option<Vec<String>>,
+    /// Ternary value.
+    #[cfg_attr(feature = "ts", ts(optional))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub eq: Option<bool>,
+    /// Date range.
+    #[cfg_attr(feature = "ts", ts(optional))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub range: Option<DateRangeSchema>,
 }
 
 /// An action the user may run (per-record permission is in each envelope's `abilities`).

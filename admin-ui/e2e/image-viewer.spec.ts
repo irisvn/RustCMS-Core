@@ -76,7 +76,7 @@ test("images open in the viewer wherever they are shown", async ({ page, watch: 
   await expect(viewer).toHaveCount(0);
 
   // Leave no record behind (trash, then delete for good).
-  await page.goto("/admin/r/posts?search=Viewer+post");
+  await page.goto("/admin/r/posts?filters=none&search=Viewer+post");
   await page.getByRole("row", { name: /Viewer post/ }).getByRole("button", { name: "Delete" }).click();
   await page.getByRole("button", { name: "Confirm" }).click();
   await page.getByLabel("Trashed records").selectOption("only");

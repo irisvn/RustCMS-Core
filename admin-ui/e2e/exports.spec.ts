@@ -4,7 +4,7 @@ import { expect, signIn, test } from "./fixtures";
 // The posts list exported as CSV, as shown (search applied).
 test("exports the shown list as a CSV file", async ({ page, watch: _ }) => {
   await signIn(page, "admin@example.test");
-  await page.goto("/admin/r/posts?search=Post+number+1");
+  await page.goto("/admin/r/posts?filters=none&search=Post+number+1");
   await expect(page.getByRole("heading", { name: "Posts", exact: true })).toBeVisible();
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: /Export CSV/ }).click();

@@ -43,7 +43,9 @@ test("the panel speaks Vietnamese once chosen, on every device", async ({ page, 
     await expect(nav.getByRole("link", { name: "Người dùng" })).toBeVisible();
     await nav.getByRole("link", { name: "Bài viết", exact: true }).click();
     await expect(page.getByRole("button", { name: "Thêm bài viết" })).toBeVisible();
-    await expect(page.getByText(/Trang 1\/2 · 30 bản ghi/)).toBeVisible();
+    // The default filter (this year's posts) and its quick ranges, translated.
+    await expect(page.getByText("15 bản ghi", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Năm nay" })).toBeVisible();
     expect(await untranslated(page)).toEqual([]);
 
     // Form: tabs, client and server validation messages.

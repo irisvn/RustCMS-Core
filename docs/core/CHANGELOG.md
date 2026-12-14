@@ -26,6 +26,16 @@ All notable changes are documented here. The format follows
   (`2026-12-13T09:00:00+07:00`) and name the file by its date. The database
   and the API keep UTC; dates and local date-times are not shifted. Without
   it, nothing changes. The demo's panel is in `Asia/Ho_Chi_Minh`.
+- Filter defaults and date presets (ADR 0050, vocabulary 29):
+  `TableFilter::default(..)` (one option `["published"]`, `true`, or a `DateRange`:
+  `today()`, `this_week()`, `this_month()`, `this_year()`, `last_days(n)`,
+  `between`, `from`, `until`), applied by the panel when a list opens without
+  filters in its address, then ordinary filters; a list whose filters the
+  user cleared stays cleared (`filters=none`) until opened again from a link.
+  `DateRangeFilter::presets([..])` sets quick-range buttons (default: today,
+  last 7 and 30 days, this month, this year). Checked at boot (option
+  values, filter type, not on `belongs_to`). The API applies no default.
+  The demo's posts list starts on this year's `published_at`.
 
 ### Changed
 - `DynResource::counted` takes the panel's zone (`Option<chrono_tz::Tz>`,

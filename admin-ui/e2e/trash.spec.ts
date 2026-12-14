@@ -28,7 +28,7 @@ test("a lost create is retried safely, then trashed, restored and deleted for go
   await page.unroute("**/admin/api/resources/posts/records");
 
   // One record, not two.
-  await page.goto("/admin/r/posts?search=Exactly+once");
+  await page.goto("/admin/r/posts?filters=none&search=Exactly+once");
   await expect(page.getByText("1 record", { exact: true })).toBeVisible();
 
   // Delete moves it to the trash.
