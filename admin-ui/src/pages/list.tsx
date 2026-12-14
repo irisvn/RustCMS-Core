@@ -81,8 +81,12 @@ export function ListPage({ slug, search }: { slug: string; search: ListSearch })
   // a link without filters, search or trash choice, unless the user cleared them.
   const known = useMemo(() => (schema.data ? schema.data.table.filters.filter((f) => KNOWN_FILTERS.has(f.type)) : []), [schema.data]);
   const hasDefaults = known.some((f) => f.default !== undefined);
+  // Filters the API is sent (empty values are not).
+  const filtered = [...query.keys()].some(isFilterKey);
+  // Worked out on every render: today's days, not those of when the schema loaded.
+  const defaultFilters = hasDefaults ? defaultParams(known) : {};
   const pendingDefaults =
-    hasDefaults && search.filters !== NO_FILTERS.filters && !search.search && !search.trashed && !Object.keys(search).some(isFilterKey);
+    Object.keys(defaultFilters).length > 0 && search.filters !== NO_FILTERS.filters && !search.search && !search.trashed && !filtered;
   // Not before the schema says whether defaults apply: an unfiltered list may be costly.
   const records = useRecords(slug, query, schema.data !== undefined && !pendingDefaults);
   const del = useDeleteRecord(slug);
@@ -123,8 +127,10 @@ export function ListPage({ slug, search }: { slug: string; search: ListSearch })
   }
 
   useEffect(() => {
-    // Today's days, not the ones of when the schema loaded.
-    if (pendingDefaults) void navigate({ to: "/r/$slug", params: { slug }, search: { ...search, ...defaultParams(known) }, replace: true });
+    if (!pendingDefaults) return;
+    // A page of the unfiltered list means nothing in the filtered one; empty values go.
+    const rest = Object.fromEntries(Object.entries(search).filter(([key, value]) => key !== "page" && value));
+    void navigate({ to: "/r/$slug", params: { slug }, search: { ...rest, ...defaultParams(known) }, replace: true });
   }, [pendingDefaults, known, search, navigate, slug]);
 
 
@@ -135,9 +141,10 @@ export function ListPage({ slug, search }: { slug: string; search: ListSearch })
       else delete next[k];
     }
     if (resetPage) delete next.page;
-    // No filter left: remembered, so the defaults are not applied again.
+    // No filter left (cleared, or a search or trash link changed): remembered,
+    // so the defaults are not applied to the list the user is looking at.
     if (Object.keys(next).some(isFilterKey)) delete next.filters;
-    else if (hasDefaults && Object.keys(changes).some(isFilterKey)) next.filters = NO_FILTERS.filters;
+    else if (hasDefaults) next.filters = NO_FILTERS.filters;
     void navigate({ to: "/r/$slug", params: { slug }, search: next, replace: true });
   };
 

@@ -34,11 +34,13 @@ the session) and `DateRangePicker` presets in plugins.
    filters: counted in the badge, exported, shared in links, changed or
    cleared by the user. The API has no defaults: a client sees what it asks
    for.
-4. **Cleared stays cleared**: when the user removes the last filter of a list
-   that has defaults, the URL gets `filters=none`, so reloading or going back
-   does not apply them again. A bare link (the menu, a record's breadcrumb)
-   opens the list with its defaults again. The import page's link back carries
-   `filters=none` so freshly imported records are not hidden.
+4. **Cleared stays cleared**: when a change leaves a list that has defaults
+   without any filter (the user removes the last one, or erases the search of
+   a list opened on a search), the URL gets `filters=none`, so reloading,
+   going back or erasing a search does not apply them again. A bare link (the
+   menu, a record page's way back) opens the list with its defaults again;
+   the page of the unfiltered list is dropped. The import page's link back
+   carries `filters=none` so freshly imported records are not hidden.
 5. **Presets**: `DateRangeFilter::presets([..])` sets quick-range buttons
    (default: today, last 7 and 30 days, this month, this year; `[]` none).
    Relative ranges are named by the SPA in the user's language; a

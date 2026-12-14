@@ -154,6 +154,13 @@ impl DateRange {
         Self { span, label: None }
     }
 
+    /// A fixed day, written `YYYY-MM-DD` on the wire.
+    fn day(date: NaiveDate) -> NaiveDate {
+        use chrono::Datelike;
+        assert!((0..=9999).contains(&date.year()), "DateRange: {date} is not a year from 0 to 9999");
+        date
+    }
+
     /// Today.
     pub fn today() -> Self {
         Self::of(Span::Today)
@@ -186,20 +193,26 @@ impl DateRange {
     /// From `from` until `until`, both included.
     ///
     /// # Panics
-    /// When `from` is after `until`.
+    /// When `from` is after `until`, or a year is not from 0 to 9999.
     pub fn between(from: NaiveDate, until: NaiveDate) -> Self {
         assert!(from <= until, "DateRange::between: {from} is after {until}");
-        Self::of(Span::Fixed { from: Some(from), until: Some(until) })
+        Self::of(Span::Fixed { from: Some(Self::day(from)), until: Some(Self::day(until)) })
     }
 
     /// From `date` on.
+    ///
+    /// # Panics
+    /// When its year is not from 0 to 9999.
     pub fn from(date: NaiveDate) -> Self {
-        Self::of(Span::Fixed { from: Some(date), until: None })
+        Self::of(Span::Fixed { from: Some(Self::day(date)), until: None })
     }
 
     /// Until `date`, included.
+    ///
+    /// # Panics
+    /// When its year is not from 0 to 9999.
     pub fn until(date: NaiveDate) -> Self {
-        Self::of(Span::Fixed { from: None, until: Some(date) })
+        Self::of(Span::Fixed { from: None, until: Some(Self::day(date)) })
     }
 
     /// Text of its quick-range button (translated like other labels; by

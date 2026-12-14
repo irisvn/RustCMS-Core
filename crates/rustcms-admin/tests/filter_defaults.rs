@@ -212,3 +212,9 @@ fn missing_translations_list_preset_labels() {
     let missing = panel.missing_translations("vi", &[]);
     assert!(missing.contains(&"Two weeks".to_owned()), "{missing:?}");
 }
+
+#[test]
+#[should_panic(expected = "is not a year from 0 to 9999")]
+fn fixed_days_are_written_with_four_digits() {
+    let _ = DateRange::from(chrono::NaiveDate::from_ymd_opt(10000, 1, 1).unwrap());
+}
