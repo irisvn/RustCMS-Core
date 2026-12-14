@@ -17,6 +17,8 @@ pub enum ColumnType {
     Boolean,
     /// Date or date-time.
     Date,
+    /// Images of a media field (vocabulary 29).
+    Image,
 }
 
 /// A screen width under which a column is hidden ([`TableColumn::hide_below`]).
@@ -47,6 +49,10 @@ pub struct TableColumn {
     pub(crate) hide_below: Option<Breakpoint>,
     pub(crate) count: bool,
     pub(crate) counts: Option<&'static str>,
+    /// Side of an image column's images, in pixels.
+    pub(crate) size: Option<u16>,
+    /// Images shown by an image column of a media list.
+    pub(crate) limit: Option<u8>,
 }
 
 impl TableColumn {
@@ -64,6 +70,8 @@ impl TableColumn {
             hide_below: None,
             count: false,
             counts: None,
+            size: None,
+            limit: None,
         }
     }
 
@@ -143,6 +151,25 @@ impl TableColumn {
         self
     }
 
+    /// Side of an image column's images, in pixels (16 to 160, default 40).
+    ///
+    /// # Panics
+    /// At boot, outside 16–160 or on a column that is not an image column.
+    pub fn size(mut self, pixels: u16) -> Self {
+        self.size = Some(pixels);
+        self
+    }
+
+    /// How many images of a media list an image column shows, followed by
+    /// `+n` for the others (1 to 10, default 3).
+    ///
+    /// # Panics
+    /// At boot, outside 1–10 or on a column that is not an image column.
+    pub fn limit(mut self, images: u8) -> Self {
+        self.limit = Some(images);
+        self
+    }
+
     /// Shows the values themselves, never the labels of the form's options.
     pub fn raw(mut self) -> Self {
         self.raw = true;
@@ -176,4 +203,9 @@ column_types! {
     /// Date column: instants in the user's time zone, dates and local
     /// date-times as they are ([`TableColumn::date_format`]).
     DateColumn => Date,
+    /// Image column of a `media()` or `media_list()` field: each image is
+    /// loaded from the media library ([`TableColumn::size`],
+    /// [`TableColumn::limit`]); a file the user may not see, or that is not an
+    /// image, is a gray box. Clicking an image opens the viewer.
+    ImageColumn => Image,
 }

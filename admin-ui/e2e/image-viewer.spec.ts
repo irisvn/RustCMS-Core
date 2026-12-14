@@ -75,8 +75,19 @@ test("images open in the viewer wherever they are shown", async ({ page, watch: 
   await page.keyboard.press("Escape");
   await expect(viewer).toHaveCount(0);
 
-  // Leave no record behind (trash, then delete for good).
+  // The list's image column: the cover opens the viewer, the list stays.
   await page.goto("/admin/r/posts?filters=none&search=Viewer+post");
+  const cover = page.getByRole("row", { name: /Viewer post/ }).getByRole("button", { name: "View image" });
+  await expect(cover.locator("img")).toHaveJSProperty("complete", true);
+  await expect(cover.locator("img")).not.toHaveJSProperty("naturalWidth", 0);
+  await cover.click();
+  await expect(viewer).toBeVisible();
+  await expect(viewer.getByText("viewer-cover.png")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(viewer).toHaveCount(0);
+  await expect(page).toHaveURL(/\/admin\/r\/posts\?/);
+
+  // Leave no record behind (trash, then delete for good).
   await page.getByRole("row", { name: /Viewer post/ }).getByRole("button", { name: "Delete" }).click();
   await page.getByRole("button", { name: "Confirm" }).click();
   await page.getByLabel("Trashed records").selectOption("only");

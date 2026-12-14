@@ -682,17 +682,22 @@ impl<R: Resource> ResourceAdapter<R> {
                         hide_below: c.hide_below,
                         count: false,
                         counts: c.counts,
+                        size: None,
+                        limit: None,
+                        preview: true,
                     };
                 }
                 let field = self.field(&c.name).expect("validated at registration");
+                let image = c.kind == crate::ui::ColumnType::Image;
                 ColumnSchema {
                     kind: c.kind,
                     name: c.name.clone(),
                     label: ctx.t_in(R::SLUG, &c.label.clone().unwrap_or_else(|| field.display_label())),
                     value_type: self.column(&c.name).kind.name(),
-                    // A count column shows a number: sorting or searching its JSON text would mislead.
-                    sortable: field.sortable && !c.count,
-                    searchable: field.searchable && !c.count,
+                    // A count column shows a number, an image column pictures: sorting or
+                    // searching their ids or JSON text would mislead.
+                    sortable: field.sortable && !c.count && !image,
+                    searchable: field.searchable && !c.count && !image,
                     colors: c
                         .colors
                         .iter()
@@ -706,6 +711,10 @@ impl<R: Resource> ResourceAdapter<R> {
                     hide_below: c.hide_below,
                     count: c.count,
                     counts: None,
+                    size: image.then(|| c.size.unwrap_or(40)),
+                    limit: (image && field.media.as_ref().is_some_and(|m| m.multiple)).then(|| c.limit.unwrap_or(3)),
+                    // As the field's upload in the form: `preview(false)` keeps its images still.
+                    preview: !image || self.form.inputs().iter().all(|i| i.name != c.name || i.preview),
                 }
             })
             .collect();

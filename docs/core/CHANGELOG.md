@@ -36,6 +36,13 @@ All notable changes are documented here. The format follows
   last 7 and 30 days, this month, this year). Checked at boot (option
   values, filter type, not on `belongs_to`). The API applies no default.
   The demo's posts list starts on this year's `published_at`.
+- Image columns (vocabulary 29, shared with filter defaults, both
+  unreleased): `ImageColumn::make("cover")` on a `media()` or `media_list()`
+  field shows its images in lists (`.size(px)` 16–160, default 40;
+  `.limit(n)` of a list 1–10, default 3, then `+n`), loaded lazily; a click
+  opens the image viewer without opening the record; a file that does not
+  load is a gray box. Not sortable or searchable; checked at boot. The demo's
+  posts list shows each cover.
 
 ### Changed
 - `DynResource::counted` takes the panel's zone (`Option<chrono_tz::Tz>`,

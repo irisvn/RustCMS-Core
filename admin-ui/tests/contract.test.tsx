@@ -111,17 +111,19 @@ it("renders unknown components as a read-only fallback", () => {
 it("renders every table column of the contract", async () => {
   const schema = view as unknown as ResourceSchema;
   render(
-    <table>
-      <tbody>
-        <tr>
-          {schema.table.columns.map((c) => (
-            <td key={c.name}>
-              <Cell column={c} record={record as Envelope} />
-            </td>
-          ))}
-        </tr>
-      </tbody>
-    </table>,
+    <Providers>
+      <table>
+        <tbody>
+          <tr>
+            {schema.table.columns.map((c) => (
+              <td key={c.name}>
+                <Cell column={c} record={record as Envelope} />
+              </td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
+    </Providers>,
   );
   expect(screen.getByText("Widget")).toBeInTheDocument();
   // Option labels (the form select's), the colors' badges as values.
@@ -129,6 +131,11 @@ it("renders every table column of the contract", async () => {
   expect(screen.getByText("Red, Blue")).toBeInTheDocument();
   expect(screen.getByText("Tools")).toBeInTheDocument();
   expect(screen.getByText("10.50")).toBeInTheDocument();
+  // The photo, an image column (vocabulary 29), when the record has one.
+  const photo = (record as Envelope).data.photo;
+  if (typeof photo === "string") expect(document.querySelector(`img[src$="${photo}/file"]`)).not.toBeNull();
+  else expect(document.querySelector("img")).toBeNull();
+  expect(schema.table.columns.find((c) => c.name === "photo")).toMatchObject({ type: "image", size: 48 });
   expect(screen.getByText("9007199254740993")).toBeInTheDocument();
   // The column's date format (vocabulary 21).
   expect(screen.getByText("12/10/2026")).toBeInTheDocument();

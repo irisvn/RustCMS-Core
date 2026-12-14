@@ -188,6 +188,8 @@ impl Resource for GadgetResource {
                 // checkbox list.
                 BadgeColumn::make("serial").options([("7", "Lucky")]).color("07", "primary"),
                 TextColumn::make("colors"),
+                // Images of a media field (vocabulary 29).
+                ImageColumn::make("photo").size(48),
             ])
             .filters(vec![
                 TernaryFilter::make("active"),

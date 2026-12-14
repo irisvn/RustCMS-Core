@@ -84,6 +84,8 @@ impl Resource for PostResource {
         Table::new()
             .columns(vec![
                 TextColumn::make("title"),
+                // The cover from the media library; a click opens the viewer.
+                ImageColumn::make("cover").hide_below(Breakpoint::Sm),
                 TextColumn::make("category_id").hide_below(Breakpoint::Md),
                 BooleanColumn::make("published"),
                 // In the user's time zone; month names in their language.

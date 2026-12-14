@@ -828,6 +828,19 @@ pub struct ColumnSchema {
     #[cfg_attr(feature = "ts", ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub counts: Option<&'static str>,
+    /// Side of an image column's images, in pixels (vocabulary 29).
+    #[cfg_attr(feature = "ts", ts(optional))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<u16>,
+    /// Images an image column shows of a list (vocabulary 29).
+    #[cfg_attr(feature = "ts", ts(optional))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u8>,
+    /// An image column's images open the viewer when clicked; sent only when
+    /// `false`, as the field's upload says (`preview(false)`, vocabulary 29).
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+    #[serde(skip_serializing_if = "is_true")]
+    pub preview: bool,
 }
 
 /// Badge color for one value.

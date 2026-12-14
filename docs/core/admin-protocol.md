@@ -229,7 +229,12 @@ list of ranges. A range is `{relative: "today" | "this_week" | "this_month" |
 browser's) or `{from?, until?}` (`YYYY-MM-DD`, both included), with an
 optional translated `label`. Clients apply defaults when a list opens without
 any `filter[..]`, `search` or `trashed` parameter (the SPA writes them into its URL; `filters=none`
-there marks a list the user cleared); the API never applies them.
+there marks a list the user cleared); the API never applies them. It also
+adds the column type `image` (`ImageColumn`), on media fields only: `size`
+(pixels, 16–160), on a list of media `limit` (1–10), and `preview: false`
+when the field's upload keeps its images still; never sortable or
+searchable. Clients load each id from the media file URL and show a file
+that does not load as unavailable.
 
 Vocabulary 28 adds virtual fields (ADR 0046): an input of type `virtual`
 with `widget` (a `registerField` name), `valueType: "json"`, `richNodes` and

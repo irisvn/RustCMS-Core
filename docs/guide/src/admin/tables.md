@@ -46,6 +46,7 @@ The LMS's enrollments draw their progress with a
 | `BadgeColumn` | a badge, `.color(value, color)` per value (`primary`, `info`, `success`, `warning`, `danger`, `gray`; any other name shows gray), [option labels](#option-labels); a list (a checkbox list's values) as one badge per value |
 | `BooleanColumn` | a check mark |
 | `DateColumn` | dates and times: instants in the user's language and time zone; dates as `YYYY-MM-DD`, local date-times as `YYYY-MM-DD HH:MM`; or with a [date format](#date-formats) |
+| `ImageColumn` | the images of a [media field](media.md#media-fields), which open the [image viewer](media.md#the-image-viewer) ([images](#images)) |
 
 Every column takes `.label("…")` (default: the field's label, or its name in
 words), `.hide_below(…)` ([narrow screens](#narrow-screens)), and
@@ -61,6 +62,32 @@ Values in `.color(…)` are compared as the API sends them: an `i64` or a
 decimal column's values are strings (`.color("2", "danger")`; an integer such as
 `.color(2, "danger")` is read as that string), as a select's options. A value
 the column cannot hold refuses to boot.
+
+### Images
+
+```rust
+ImageColumn::make("cover"),                          // a media() field
+ImageColumn::make("gallery").size(56).limit(4),      // a media_list() field
+```
+
+An image column shows a `media()` field's image, or the first images of a
+`media_list()` field followed by `+n` for the others. `.size(px)` sets their
+side (16 to 160, default 40), `.limit(n)` how many of a list are shown (1 to
+10, default 3). A click on an image opens the [image
+viewer](media.md#the-image-viewer) over all the cell's images (those behind
+`+n` too), without opening the record, unless the field's `FileUpload` has
+`.preview(false)`. On the dashboard's recent records, the column shows one
+small image. A file that does not load (not an image, deleted, or not visible
+to the user, as on the [Media page](media.md#whose-files-a-user-sees)) is a
+gray box, with no other request. The column is not sortable or searchable and
+takes no options, color, date format or custom cell.
+
+Images are loaded lazily, as the rows come into view, at their full size (no
+thumbnails) and count toward the 600 [downloads](media.md#downloads) a user
+may make per minute: keep `limit` small on long lists.
+
+The demo's posts list shows each post's cover (in the [full
+example](#full-example)).
 
 ### Option labels
 
@@ -303,6 +330,11 @@ may not read are left out, and so is a default sort on such a field.
 The boot stops when:
 
 - a column is not a field, or is an encrypted field;
+- an [image column](#images) is not on a `media()` or `media_list()` field,
+  takes options, a color, `raw()`, a date format, a count or a custom cell, or
+  has a size outside 16–160 or a limit outside 1–10 (or on a single `media()`
+  field); `size()` or `limit()` is given to another column, a relation count
+  included;
 - a filter's field is not `.filterable()`;
 - a filter with `.none(..)` is not a `SelectFilter` on a nullable column, or is
   on a `belongs_to` field;

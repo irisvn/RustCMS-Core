@@ -8,7 +8,7 @@ export type LayoutType = "section" | "grid" | "tabs" | "tab" | "split" | "pane";
 
 export type EntryType = "text_entry" | "relation_entry" | "boolean_entry" | "key_value_entry" | "media_entry" | "rich_text_entry" | "computed_entry" | "custom_entry" | "repeatable_entry";
 
-export type ColumnType = "text" | "badge" | "boolean" | "date";
+export type ColumnType = "text" | "badge" | "boolean" | "date" | "image";
 
 export type Breakpoint = "sm" | "md" | "lg";
 
@@ -1097,7 +1097,20 @@ count?: boolean,
  * has-many relation it has that the user may list (vocabulary 15). The
  * column's `name` is not a field.
  */
-counts?: string, };
+counts?: string, 
+/**
+ * Side of an image column's images, in pixels (vocabulary 29).
+ */
+size?: number, 
+/**
+ * Images an image column shows of a list (vocabulary 29).
+ */
+limit?: number, 
+/**
+ * An image column's images open the viewer when clicked; sent only when
+ * `false`, as the field's upload says (`preview(false)`, vocabulary 29).
+ */
+preview?: boolean, };
 
 export type BadgeColor = { 
 /**
