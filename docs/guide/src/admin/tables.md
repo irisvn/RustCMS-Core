@@ -202,7 +202,7 @@ without filters, search or trash choice (the menu, a record's way back): the pan
 the URL, then it is a filter like any other, counted, exported, changed or
 cleared by the user. When the user clears the last filter, the list stays
 unfiltered on reload (`filters=none` in the URL) until it is opened again
-from the menu. The [Admin API](../reference/admin-api.md#lists) applies no
+from the menu or a record's way back. The [Admin API](../reference/admin-api.md#lists) applies no
 default: a client gets what it asks for.
 
 A `SelectFilter` takes one of its options (`~none` with `.none(..)`), a

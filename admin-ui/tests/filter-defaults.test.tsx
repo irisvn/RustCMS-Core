@@ -163,6 +163,18 @@ describe("the list", () => {
     expect(screen.getByLabelText("Day from")).toHaveValue("");
   });
 
+  it("a list opened on a search stays unfiltered when the search is erased", async () => {
+    mount("?search=Post");
+    await userEvent.clear(await screen.findByLabelText("Search"));
+    await waitFor(() => expect(router.state.location.search).toEqual({ filters: "none" }));
+    expect(screen.getByLabelText("Day from")).toHaveValue("");
+  });
+
+  it("drops the page and ignores empty filters when applying the defaults", async () => {
+    mount("?page=7&filter[published][eq]=");
+    await waitFor(() => expect(router.state.location.search).toEqual(thisYear));
+  });
+
   it("asks for no records before the defaults are applied", async () => {
     mount();
     await screen.findByLabelText("Day from");
