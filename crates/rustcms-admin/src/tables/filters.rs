@@ -184,9 +184,10 @@ impl DateRange {
     /// Today and the `days − 1` days before it (`last_days(7)`: a week).
     ///
     /// # Panics
-    /// When `days` is 0.
+    /// When `days` is 0 or more than 36,600 (a hundred years).
     pub fn last_days(days: u32) -> Self {
         assert!(days > 0, "DateRange::last_days needs at least one day");
+        assert!(days <= 36_600, "DateRange::last_days covers at most 36600 days");
         Self::of(Span::LastDays(days))
     }
 

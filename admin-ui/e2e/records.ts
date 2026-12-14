@@ -27,3 +27,24 @@ export async function createPost(page: Page, title: string, published: boolean):
 export async function trashPost(page: Page, key: string): Promise<void> {
   await adminApi(page, "DELETE", `resources/posts/records/${encodeURIComponent(key)}`);
 }
+
+/** The demo panel's zone (`AdminProvider::timezone`). */
+export const DEMO_ZONE = "Asia/Ho_Chi_Minh";
+
+/** `date`'s day (`YYYY-MM-DD`) in the demo panel's zone. */
+export function demoDay(date: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}
+
+/**
+ * Seeded published posts of this year in the demo's zone (the posts list's
+ * default filter): post `i` (even, 2 to 30) was published `i` days before the
+ * seed, so early in January some belong to last year.
+ */
+export function thisYearsSeededPosts(now: Date = new Date()): number {
+  const year = demoDay(now).slice(0, 4);
+  return Array.from({ length: 15 }, (_, k) => 2 * (k + 1)).filter((i) => demoDay(new Date(now.getTime() - i * 86_400_000)).startsWith(year)).length;
+}
+
+/** The posts list's count text for `n` records (English). */
+export const recordsText = (n: number) => (n === 1 ? "1 record" : `${n} records`);

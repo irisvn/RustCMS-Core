@@ -4,6 +4,8 @@ import { fromText, toText } from "@/lib/wire";
 import { dateOf, dayStart, nextDay } from "@/renderers/table";
 import { formatDateTime, formatWireDate, setLocale } from "@/i18n";
 import { readConfig } from "@/lib/config";
+import type { InputSchema } from "@/api/types";
+import { defaultValues } from "@/schema/form";
 
 const iso = (d: Date | null) => d?.toISOString();
 
@@ -80,6 +82,20 @@ describe("panel time zone", () => {
     expect(fromText("instant", "2026-11-01T01:30")).toBe("2026-11-01T05:30:00Z");
     // Local date-times have no zone.
     expect(fromText("local_datetime", "2026-12-13T09:00")).toBe("2026-12-13T09:00:00");
+  });
+
+  it("remembers instants of the record a form shows only", () => {
+    setTimeZone("America/New_York");
+    const input = { name: "at", label: "At", type: "date_time_picker", valueType: "instant", nullable: true, disabled: false, rules: [], columnSpan: 1 } as unknown as InputSchema;
+    // Record A, shown in the second run of 01:30, then record B's form.
+    expect(defaultValues([input], { at: "2026-11-01T06:30:00Z" })).toEqual({ at: "2026-11-01T01:30" });
+    defaultValues([input], { at: null });
+    // Typed in B: the first run, as documented.
+    expect(fromText("instant", "2026-11-01T01:30")).toBe("2026-11-01T05:30:00Z");
+  });
+
+  it("writes years past 9999 as digits", () => {
+    expect(instantToWall(new Date("+010000-01-01T00:00:00Z"), "Asia/Ho_Chi_Minh")).toBe("10000-01-01T07:00:00");
   });
 
   it("filters whole days of the zone", () => {
