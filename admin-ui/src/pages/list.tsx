@@ -17,12 +17,17 @@ import { SchemaFormDialog } from "@/components/schema-form-dialog";
 import { ExportButton, ExportsPanel } from "@/components/exports";
 import { Input, NativeSelect } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Cell, FilterControl, KNOWN_FILTERS, columnClass, type FilterParams } from "@/renderers/table";
+import { Cell, FilterControl, KNOWN_FILTERS, columnClass, defaultParams, type FilterParams } from "@/renderers/table";
 import { cn } from "@/lib/utils";
 import { GRID_PER_PAGE, MEDIA_SLUG, MediaGrid, MediaUploader, MediaViewToggle, gridPageSizes, uploadCollection, useMediaView } from "@/renderers/media-library";
 import { errorText, formatCount, later, t as translate, useT } from "@/i18n";
 
 export type ListSearch = Record<string, string>;
+
+/** Search parameter of a list whose filters the user cleared: defaults are not applied again (vocabulary 29). */
+export const NO_FILTERS = { filters: "none" } as const;
+
+const isFilterKey = (key: string) => key.startsWith("filter[");
 
 /** The list's query string: only the parameters the API understands, in a stable order. */
 export function listQuery(search: ListSearch): URLSearchParams {
@@ -72,7 +77,14 @@ export function ListPage({ slug, search }: { slug: string; search: ListSearch })
     params.delete("per_page");
     return params;
   }, [query]);
-  const records = useRecords(slug, query);
+  // Filters the list starts with (vocabulary 29): applied when it opens from
+  // a link without filters, search or trash choice, unless the user cleared them.
+  const known = useMemo(() => (schema.data ? schema.data.table.filters.filter((f) => KNOWN_FILTERS.has(f.type)) : []), [schema.data]);
+  const hasDefaults = known.some((f) => f.default !== undefined);
+  const pendingDefaults =
+    hasDefaults && search.filters !== NO_FILTERS.filters && !search.search && !search.trashed && !Object.keys(search).some(isFilterKey);
+  // Not before the schema says whether defaults apply: an unfiltered list may be costly.
+  const records = useRecords(slug, query, schema.data !== undefined && !pendingDefaults);
   const del = useDeleteRecord(slug);
   const restore = useRestoreRecord(slug);
   const forceDelete = useForceDeleteRecord(slug);
@@ -110,6 +122,12 @@ export function ListPage({ slug, search }: { slug: string; search: ListSearch })
     if (urlSearch !== pushedSearch) setSearchText(urlSearch);
   }
 
+  useEffect(() => {
+    // Today's days, not the ones of when the schema loaded.
+    if (pendingDefaults) void navigate({ to: "/r/$slug", params: { slug }, search: { ...search, ...defaultParams(known) }, replace: true });
+  }, [pendingDefaults, known, search, navigate, slug]);
+
+
   const setSearch = (changes: Record<string, string | undefined>, resetPage = true) => {
     const next: ListSearch = { ...search };
     for (const [k, v] of Object.entries(changes)) {
@@ -117,6 +135,9 @@ export function ListPage({ slug, search }: { slug: string; search: ListSearch })
       else delete next[k];
     }
     if (resetPage) delete next.page;
+    // No filter left: remembered, so the defaults are not applied again.
+    if (Object.keys(next).some(isFilterKey)) delete next.filters;
+    else if (hasDefaults && Object.keys(changes).some(isFilterKey)) next.filters = NO_FILTERS.filters;
     void navigate({ to: "/r/$slug", params: { slug }, search: next, replace: true });
   };
 
@@ -139,6 +160,7 @@ export function ListPage({ slug, search }: { slug: string; search: ListSearch })
 
   if (schema.isLoading) return <Loading />;
   if (schema.error || !schema.data) return <ErrorState error={schema.error} />;
+  if (pendingDefaults) return <Loading />;
   const s = schema.data;
   const { readOnly } = compatibility(s);
   const table = s.table;

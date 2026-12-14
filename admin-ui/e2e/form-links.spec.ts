@@ -64,7 +64,7 @@ test("tags are linked from the post's form; links are checked; unsaved changes a
   await expect(page).toHaveURL(/\/admin\/r\/posts$/);
 
   // Leave nothing behind: trash, then delete for good (its links go with it).
-  await page.goto(`/admin/r/posts?search=${encodeURIComponent(title)}`);
+  await page.goto(`/admin/r/posts?filters=none&search=${encodeURIComponent(title)}`);
   await page.getByRole("row", { name: title }).getByRole("button", { name: "Delete" }).click();
   await page.getByRole("button", { name: "Confirm" }).click();
   await expect(page.getByRole("row", { name: title })).toHaveCount(0);

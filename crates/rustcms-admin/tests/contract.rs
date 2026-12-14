@@ -191,9 +191,13 @@ impl Resource for GadgetResource {
             ])
             .filters(vec![
                 TernaryFilter::make("active"),
-                SelectFilter::make("status").options([("draft", "Draft"), ("live", "Live")]),
+                // Defaults and presets (vocabulary 29).
+                SelectFilter::make("status").options([("draft", "Draft"), ("live", "Live")]).default(["live"]),
                 SelectFilter::make("category_id"),
-                DateRangeFilter::make("day"),
+                DateRangeFilter::make("day").default(DateRange::this_month()).presets([
+                    DateRange::last_days(7),
+                    DateRange::from(chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap()).label("Since 2026"),
+                ]),
             ])
             .default_sort("name")
     }

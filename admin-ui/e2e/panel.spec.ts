@@ -4,6 +4,24 @@ test("admin manages posts end to end", async ({ page, watch: _ }) => {
   await signIn(page, "admin@example.test");
   await page.getByRole("navigation", { name: "Resources" }).getByRole("link", { name: "Posts", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Posts" })).toBeVisible();
+  // The list starts on this year's posts (a default filter, in the URL): the 15 published ones.
+  const year = new Date().getFullYear();
+  // Instants: the panel zone's midnight (Asia/Ho_Chi_Minh), sent in UTC.
+  await expect(page).toHaveURL(new RegExp(`filter%5Bpublished_at%5D%5Bgte%5D=${year - 1}-12-31T17`));
+  await expect(page.getByLabel("Published at from")).toHaveValue(`${year}-01-01`);
+  await expect(page.getByText("15 records", { exact: true })).toBeVisible();
+  // Cleared, it stays cleared on reload; the menu applies the default again.
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page.getByText("Page 1 of 2 · 30 records")).toBeVisible();
+  await expect(page).toHaveURL(/filters=none/);
+  await page.reload();
+  await expect(page.getByText("Page 1 of 2 · 30 records")).toBeVisible();
+  await page.getByRole("navigation", { name: "Resources" }).getByRole("link", { name: "Posts", exact: true }).click();
+  await expect(page.getByText("15 records", { exact: true })).toBeVisible();
+  // A quick range fills both days.
+  await page.getByRole("button", { name: "Last 7 days" }).click();
+  await expect(page.getByLabel("Published at until")).not.toHaveValue(`${year}-12-31`);
+  await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(page.getByText("Page 1 of 2 · 30 records")).toBeVisible();
 
   // Search, sort, filter and paginate through the URL-backed list state.
@@ -73,7 +91,8 @@ test("bulk action reports its outcome", async ({ page, watch: _ }) => {
 test("editor only sees and changes what policies allow", async ({ page, watch: _ }) => {
   await signIn(page, "editor@example.test");
   await page.getByRole("navigation", { name: "Resources" }).getByRole("link", { name: "Posts", exact: true }).click();
-  // Seeded: every third post belongs to the editor (10 of 30).
+  // Seeded: every third post belongs to the editor (10 of 30, without the default filter).
+  await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(page.getByText("10 records", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
   // Categories are read-only for editors.
@@ -115,12 +134,12 @@ test("an expired session sends back to sign-in and returns afterwards", async ({
   await page.goto("/admin/r/categories");
   await expect(page.getByRole("heading", { name: "Categories" })).toBeVisible();
   await context.clearCookies();
-  await page.goto("/admin/r/posts?page=2");
+  await page.goto("/admin/r/posts?filters=none&page=2");
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await page.getByLabel("Email").fill("admin@example.test");
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/admin\/r\/posts\?page=2$/);
+  await expect(page).toHaveURL(/\/admin\/r\/posts\?filters=none&page=2$/);
 });
 
 test("a crafted redirect cannot leave the panel", async ({ page, watch: _ }) => {

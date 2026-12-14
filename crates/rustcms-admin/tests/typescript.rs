@@ -64,6 +64,8 @@ fn bindings() -> String {
         FormSchema::decl(&cfg),
         ColumnSchema::decl(&cfg),
         BadgeColor::decl(&cfg),
+        DateRangeSchema::decl(&cfg),
+        FilterDefaultSchema::decl(&cfg),
         FilterSchema::decl(&cfg),
         ActionSchema::decl(&cfg),
         TableSchema::decl(&cfg),

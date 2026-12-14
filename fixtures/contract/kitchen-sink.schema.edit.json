@@ -630,6 +630,11 @@
         "valueType": "bool"
       },
       {
+        "default": {
+          "in": [
+            "live"
+          ]
+        },
         "label": "Status",
         "name": "status",
         "options": [
@@ -655,8 +660,23 @@
         "valueType": "i32"
       },
       {
+        "default": {
+          "range": {
+            "relative": "this_month"
+          }
+        },
         "label": "Day",
         "name": "day",
+        "presets": [
+          {
+            "days": 7,
+            "relative": "last_days"
+          },
+          {
+            "from": "2026-01-01",
+            "label": "Since 2026"
+          }
+        ],
         "type": "date_range",
         "valueType": "date"
       }
@@ -670,5 +690,5 @@
     "searchable": true,
     "softDeletes": true
   },
-  "vocabularyVersion": 28
+  "vocabularyVersion": 29
 }

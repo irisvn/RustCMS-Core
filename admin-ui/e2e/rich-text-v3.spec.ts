@@ -59,7 +59,7 @@ test("the new marks and application elements are inserted, saved and shown", asy
     // The edit form opens it as it is, unchanged: leaving asks nothing.
     await page.getByRole("link", { name: "Edit" }).click();
     await expect(page.getByRole("textbox", { name: "Content" }).locator(".demo-kbd kbd")).toHaveText(["Ctrl", "S"]);
-    await page.goto("/admin/r/posts?search=Elements+post");
+    await page.goto("/admin/r/posts?filters=none&search=Elements+post");
 
     // Leave no record behind for the other specs.
     await page.getByRole("row", { name: /Elements post/ }).getByRole("button", { name: "Delete" }).click();

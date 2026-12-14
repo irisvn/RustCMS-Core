@@ -1,11 +1,13 @@
 // Table cells and filters from the table schema.
 import { Check, X } from "lucide-react";
-import { type ColumnSchema, type Envelope, type FilterSchema, type JsonValue, NONE_OPTION } from "@/api/types";
+import { type ColumnSchema, type DateRangeSchema, type Envelope, type FilterSchema, type JsonValue, NONE_OPTION } from "@/api/types";
 import { Badge, badgeColor } from "@/components/ui/badge";
 import { Input, NativeSelect } from "@/components/ui/input";
 import { colorOf, display, isDateKind, optionLabel } from "@/lib/wire";
 import { formatWireDate, hasDateFormat, t, useT } from "@/i18n";
-import { instantToWall, wallToInstant } from "@/lib/zone";
+import { instantToWall, todayIn, wallToInstant } from "@/lib/zone";
+import { addDays, resolveRange } from "@/lib/date-range";
+import { Button } from "@/components/ui/button";
 import { RelationSelect } from "./relation-select";
 import { ScriptView } from "@/components/custom";
 
@@ -112,16 +114,7 @@ const param = (field: string, op: string) => `filter[${field}][${op}]`;
 /** Query value of an option (strings raw, numbers as digits). */
 const optionParam = (value: JsonValue) => (typeof value === "string" ? value : JSON.stringify(value));
 
-const pad = (n: number, width = 2) => String(n).padStart(width, "0");
 const timed = (kind: string) => kind === "instant" || kind === "local_datetime";
-
-/** The calendar day `days` after `date` (YYYY-MM-DD), in UTC (years 0–99 as they are). */
-function addDays(date: string, days: number): string {
-  const [y, m, d] = date.split("-").map(Number);
-  const day = new Date(0);
-  day.setUTCFullYear(y!, m! - 1, d! + days);
-  return `${pad(day.getUTCFullYear(), 4)}-${pad(day.getUTCMonth() + 1)}-${pad(day.getUTCDate())}`;
-}
 
 /** The calendar day after `date` (YYYY-MM-DD). */
 function nextDay(date: string): string {
@@ -152,6 +145,53 @@ function dateOf(kind: string, bound: string | undefined, exclusiveEnd = false): 
 }
 
 export { dayStart, nextDay, dateOf };
+
+/** Query parameters of a date range filter set to `range` (both bounds written, empty ones cleared). */
+export function rangeParams(filter: FilterSchema, range: DateRangeSchema, today: string = todayIn()): FilterParams {
+  const { from, until } = resolveRange(range, today);
+  const exclusive = timed(filter.valueType);
+  return {
+    [param(filter.name, "gte")]: from ? dayStart(filter.valueType, from) : "",
+    [param(filter.name, exclusive ? "lt" : "lte")]: !until ? "" : exclusive ? dayStart(filter.valueType, nextDay(until)) : until,
+  };
+}
+
+/** Query parameters of the filters' defaults (vocabulary 29); empty when none declares one. */
+export function defaultParams(filters: FilterSchema[], today: string = todayIn()): FilterParams {
+  const params: FilterParams = {};
+  for (const filter of filters) {
+    const value = filter.default;
+    if (!value) continue;
+    if (filter.type === "select" && value.in?.length) params[param(filter.name, "in")] = value.in.join(",");
+    else if (filter.type === "ternary" && typeof value.eq === "boolean") params[param(filter.name, "eq")] = String(value.eq);
+    else if (filter.type === "date_range" && value.range) {
+      for (const [key, bound] of Object.entries(rangeParams(filter, value.range, today))) if (bound) params[key] = bound;
+    }
+  }
+  return params;
+}
+
+/** Text of a quick range button: the application's label, else the panel's name of the range. */
+function presetLabel(t: ReturnType<typeof useT>, range: DateRangeSchema): string {
+  if (range.label) return range.label;
+  switch (range.relative) {
+    case "today":
+      return t("filter.preset.today");
+    case "this_week":
+      return t("filter.preset.thisWeek");
+    case "this_month":
+      return t("filter.preset.thisMonth");
+    case "this_year":
+      return t("filter.preset.thisYear");
+    case "last_days":
+      return t("filter.preset.lastDays", { count: range.days ?? 1, n: String(range.days ?? 1) });
+    default:
+      return t("filter.preset.range", {
+        from: range.from ? (formatWireDate("date", range.from) ?? range.from) : "…",
+        until: range.until ? (formatWireDate("date", range.until) ?? range.until) : "…",
+      });
+  }
+}
 
 export function FilterControl({
   slug,
@@ -241,6 +281,15 @@ export function FilterControl({
               }}
             />
           </div>
+          {(filter.presets ?? []).length > 0 && (
+            <div className="flex flex-wrap gap-1 pt-1">
+              {filter.presets!.map((range, i) => (
+                <Button key={i} type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => onChange(rangeParams(filter, range))}>
+                  {presetLabel(t, range)}
+                </Button>
+              ))}
+            </div>
+          )}
         </fieldset>
       );
     }

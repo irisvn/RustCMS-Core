@@ -175,7 +175,7 @@ The demo's categories count their posts:
 |---|---|---|
 | `SelectFilter` | the user picks one of `.options([(value, "Label"), …])`, or a record of the `belongs_to` target (searched in the target) | `filter[field][in]` |
 | `TernaryFilter` | yes / no / any | `filter[field][eq]` |
-| `DateRangeFilter` | from / until | dates: `filter[field][gte]`, `filter[field][lte]`; date-times: `gte` the start of the first day and `lt` the start of the day after the last (instants in the browser's time zone) |
+| `DateRangeFilter` | from / until | dates: `filter[field][gte]`, `filter[field][lte]`; date-times: `gte` the start of the first day and `lt` the start of the day after the last (instants in the panel's [time zone](#time-zone), else the browser's); [quick ranges](#date-presets) |
 
 Filters take `.label("…")`. The panel's select sends one value; an API client
 may send several (`filter[status][in]=active,withdrawn`). Several filters
@@ -186,6 +186,60 @@ adds a last choice for records without a value. It is sent as `~none` in the
 list (`filter[collection][in]=~none`, or `~none,covers` for either) and
 matched as `IS NULL` (in a JSON list too). Without
 `.none(..)`, `~none` is compared as any other value.
+
+### Default values
+
+```rust
+use rustcms::admin::DateRange;
+
+SelectFilter::make("status").options([("draft", "Draft"), ("published", "Published")]).default(["published"]),
+TernaryFilter::make("featured").default(true),
+DateRangeFilter::make("published_at").default(DateRange::this_year()),
+```
+
+`.default(..)` sets the value a list starts with when it opens from a link
+without filters, search or trash choice (the menu, a record's way back): the panel writes it into
+the URL, then it is a filter like any other, counted, exported, changed or
+cleared by the user. When the user clears the last filter, the list stays
+unfiltered on reload (`filters=none` in the URL) until it is opened again
+from the menu. The [Admin API](../reference/admin-api.md#lists) applies no
+default: a client gets what it asks for.
+
+A `SelectFilter` takes one of its options (`~none` with `.none(..)`), a
+`TernaryFilter` `true` or `false`, a `DateRangeFilter` a `DateRange`:
+
+| `DateRange` | Days |
+|---|---|
+| `today()` | today |
+| `this_week()` | Monday to Sunday of this week |
+| `this_month()` | the whole month |
+| `this_year()` | 1 January to 31 December |
+| `last_days(n)` | today and the `n − 1` days before |
+| `between(from, until)`, `from(d)`, `until(d)` | fixed days (`NaiveDate`), both included |
+
+Relative ranges are worked out by the browser from today in the panel's
+[time zone](#time-zone) (else the browser's). A default hides the records
+outside it: `this_year()` on `published_at` hides records without a date.
+
+The demo's posts list starts on this year's posts (`published_at` in the
+[full example](#full-example)).
+
+### Date presets
+
+A date range filter offers quick-range buttons under its two days: today,
+last 7 days, last 30 days, this month and this year. `.presets([..])` sets
+others, in order; `[]` offers none:
+
+```rust
+DateRangeFilter::make("due_on").presets([
+    DateRange::this_week(),
+    DateRange::last_days(90),
+    DateRange::between(start, end).label("Spring term"),
+]),
+```
+
+The panel names relative ranges in the user's language; `.label("…")` is
+translated like other labels (fixed ranges without one show their days).
 
 ## Search, sorting and pages
 
@@ -252,6 +306,10 @@ The boot stops when:
 - a filter's field is not `.filterable()`;
 - a filter with `.none(..)` is not a `SelectFilter` on a nullable column, or is
   on a `belongs_to` field;
+- a filter's [default](#default-values) does not suit its type, is not exactly
+  one of a select filter's options, or is on a `belongs_to` filter; `.presets(..)`
+  is given to a filter that is not a date range; `DateRange::last_days(0)` or
+  `between` with `from` after `until`;
 - the default sort's field is not `.sortable()`;
 - a cell name is not `vendor/name` (each part 1 to 32 characters of `a-z`,
   `0-9` and `-`), or its props exceed 4 KiB;

@@ -92,7 +92,7 @@ impl Resource for PostResource {
             .filters(vec![
                 TernaryFilter::make("published"),
                 SelectFilter::make("category_id"),
-                DateRangeFilter::make("published_at"),
+                DateRangeFilter::make("published_at").default(DateRange::this_year()),
             ])
             .default_sort("-published_at")
     }

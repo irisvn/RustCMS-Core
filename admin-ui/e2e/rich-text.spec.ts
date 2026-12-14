@@ -95,7 +95,7 @@ test("the editor's v2 nodes, multi-image upload and the media library picker", a
   }
 
   // Leave no record behind for the other specs.
-  await page.goto("/admin/r/posts?search=Rich+post");
+  await page.goto("/admin/r/posts?filters=none&search=Rich+post");
   await page.getByRole("row", { name: /Rich post/ }).getByRole("button", { name: "Delete" }).click();
   await page.getByRole("button", { name: "Confirm" }).click();
   await page.getByLabel("Trashed records").selectOption("only");

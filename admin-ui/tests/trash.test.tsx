@@ -60,9 +60,10 @@ function mount(search = "") {
 }
 
 it("lists the trash and restores or purges records by their abilities", async () => {
-  const router = mount();
+  // Without the fixture's default filters.
+  const router = mount("?filters=none");
   await userEvent.selectOptions(await screen.findByLabelText("Trashed records"), "only");
-  await waitFor(() => expect(router.state.location.search).toEqual({ trashed: "only" }));
+  await waitFor(() => expect(router.state.location.search).toEqual({ filters: "none", trashed: "only" }));
   await waitFor(() => expect(lists.at(-1)?.get("trashed")).toBe("only"));
   const row = (await screen.findByText("Trashed")).closest("tr")!;
   expect(within(row).queryByRole("button", { name: "Delete" })).toBeNull();

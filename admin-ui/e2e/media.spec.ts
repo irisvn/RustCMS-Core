@@ -50,7 +50,7 @@ test("a cover image and rich text with an image are saved and shown", async ({ p
   expect(loaded).toBe(true);
 
   // Leave no record behind for the other specs (trash, then delete for good).
-  await page.goto("/admin/r/posts?search=Media+post");
+  await page.goto("/admin/r/posts?filters=none&search=Media+post");
   await page.getByRole("row", { name: /Media post/ }).getByRole("button", { name: "Delete" }).click();
   await page.getByRole("button", { name: "Confirm" }).click();
   await page.getByLabel("Trashed records").selectOption("only");

@@ -5,7 +5,7 @@ import { createPost, trashPost } from "./records";
 test("bulk actions are offered on each row too", async ({ page, watch: _ }) => {
   await signIn(page, "admin@example.test");
   const key = await createPost(page, "Bulk on a row", false);
-  await page.goto("/admin/r/posts?search=Bulk+on+a+row");
+  await page.goto("/admin/r/posts?filters=none&search=Bulk+on+a+row");
   const row = page.getByRole("row").filter({ has: page.getByRole("cell", { name: "Bulk on a row", exact: true }) });
   await row.getByRole("button", { name: "More actions for Bulk on a row" }).click();
   const menu = page.getByRole("menu");

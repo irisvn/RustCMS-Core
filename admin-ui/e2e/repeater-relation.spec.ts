@@ -8,7 +8,7 @@ import { expect, signIn, test } from "./fixtures";
 
 /** Deletes a trashed post for good (rows removed in the form go to the trash). */
 async function purge(page: Page, title: string) {
-  await page.goto(`/admin/r/posts?search=${encodeURIComponent(title)}`);
+  await page.goto(`/admin/r/posts?filters=none&search=${encodeURIComponent(title)}`);
   await page.getByLabel("Trashed records").selectOption("only");
   await page.getByRole("row", { name: title }).getByRole("button", { name: "Delete permanently" }).click();
   await page.getByRole("button", { name: "Confirm" }).click();

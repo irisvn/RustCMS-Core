@@ -37,7 +37,7 @@ test("tags are attached, edited and detached; an action asks for a category", as
   await expect(tags.getByRole("row", { name: /Design/ })).toHaveCount(0);
 
   // An action with a form: the category is chosen in a dialog.
-  await page.goto("/admin/r/posts?search=Tagged+post");
+  await page.goto("/admin/r/posts?filters=none&search=Tagged+post");
   await page.getByRole("row", { name: /Tagged post/ }).getByRole("checkbox").check();
   await page.getByRole("button", { name: "Move to category…" }).click();
   // Titled without the label's ellipsis, run by a button with the action's own words.

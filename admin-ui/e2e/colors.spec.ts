@@ -35,7 +35,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     expect(await rgb(page, await style(create, "color"))).not.toEqual(await token(page, "subtle-foreground"));
 
     // Checkboxes: the token border, primary once checked (or partly).
-    await page.goto("/admin/r/posts");
+    await page.goto("/admin/r/posts?filters=none");
     const boxes = page.getByRole("main").getByRole("checkbox");
     const row = boxes.nth(1);
     await expect(row).toBeVisible();

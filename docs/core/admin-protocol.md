@@ -220,6 +220,17 @@ does not parse read-only. The server refuses invalid formulas
 and block formulas in callouts (`document_structure`). Clients built before
 version 4 read such documents read-only.
 
+Vocabulary 29 adds filter defaults and date presets (ADR 0050): a filter
+may carry `default`, `{in: [value]}` (select, one query value), `{eq: bool}`
+(ternary) or `{range}` (date range), and a date range filter `presets`, a
+list of ranges. A range is `{relative: "today" | "this_week" | "this_month" |
+"this_year" | "last_days", days?}` (weeks Monday to Sunday, periods whole,
+`last_days` ending today, today in the panel's `timeZone` else the
+browser's) or `{from?, until?}` (`YYYY-MM-DD`, both included), with an
+optional translated `label`. Clients apply defaults when a list opens without
+any `filter[..]`, `search` or `trashed` parameter (the SPA writes them into its URL; `filters=none`
+there marks a list the user cleared); the API never applies them.
+
 Vocabulary 28 adds virtual fields (ADR 0046): an input of type `virtual`
 with `widget` (a `registerField` name), `valueType: "json"`, `richNodes` and
 `collection` (when the user may change it), the create form's `initial` in

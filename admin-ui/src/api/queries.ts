@@ -183,13 +183,14 @@ export function useSchema(slug: string, operation: SchemaOperation, key?: string
 }
 
 /** `query` is the list query string (page, per_page, sort, search, filter[f][op]). */
-export function useRecords(slug: string, query: URLSearchParams) {
+export function useRecords(slug: string, query: URLSearchParams, enabled = true) {
   const api = useApi();
   const qs = query.toString();
   return useQuery({
     queryKey: keys.list(slug, qs),
     queryFn: () => api.get<Page>(`/resources/${enc(slug)}/records`, new URLSearchParams(qs)),
     placeholderData: keepPreviousData,
+    enabled,
   });
 }
 

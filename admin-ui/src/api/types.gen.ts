@@ -1109,6 +1109,42 @@ value: JsonValue,
  */
 color: string, };
 
+export type DateRangeSchema = { 
+/**
+ * Button text declared by the application (else the client names it).
+ */
+label?: string, 
+/**
+ * Range relative to today.
+ */
+relative?: string, 
+/**
+ * Number of days of `last_days`.
+ */
+days?: number, 
+/**
+ * First day of a fixed range.
+ */
+from?: string, 
+/**
+ * Last day of a fixed range (included).
+ */
+until?: string, };
+
+export type FilterDefaultSchema = { 
+/**
+ * Options of a select filter, as query values.
+ */
+in?: Array<string>, 
+/**
+ * Ternary value.
+ */
+eq?: boolean, 
+/**
+ * Date range.
+ */
+range?: DateRangeSchema, };
+
 export type FilterSchema = { 
 /**
  * Filter type.
@@ -1138,7 +1174,15 @@ relationship?: Relationship,
  * Label of the option for records without a value (select filters),
  * sent as `~none` in the `in` list (vocabulary 23).
  */
-none?: string, };
+none?: string, 
+/**
+ * Value applied when the list opens without filters (vocabulary 29).
+ */
+default?: FilterDefaultSchema, 
+/**
+ * Quick ranges of a date range filter, in order (vocabulary 29).
+ */
+presets?: Array<DateRangeSchema>, };
 
 export type ActionSchema = { 
 /**
