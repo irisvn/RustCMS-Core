@@ -75,10 +75,10 @@ describe("image column", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("the viewer goes on to the images behind +n", async () => {
+  it("the viewer goes through the images shown, not those behind +n", async () => {
     render(<Providers><Cell column={column({ valueType: "json", limit: 2 })} record={record(ids)} /></Providers>);
     await userEvent.click(screen.getAllByRole("button", { name: "View image" })[0]!);
-    expect(await screen.findByText("1 / 5")).toBeInTheDocument();
+    expect(await screen.findByText("1 / 2")).toBeInTheDocument();
   });
 
   it("opens the viewer without reaching the row", async () => {

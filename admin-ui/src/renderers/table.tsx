@@ -123,9 +123,10 @@ function ImageCell({ column, value }: { column: ColumnSchema; value: JsonValue |
   const { apiPath } = usePanelConfig();
   const ids = (Array.isArray(value) ? value : value ? [value] : []).filter((id): id is string => typeof id === "string");
   const shown = ids.slice(0, Array.isArray(value) ? Math.max(1, column.limit ?? 3) : 1);
-  // The viewer goes through every image of the cell, those behind `+n` too,
-  // unless the field's upload has `preview(false)`.
-  const viewer = useMediaViewer(ids, {}, column.preview !== false);
+  // The viewer goes through the images shown (those behind `+n` are not
+  // loaded, so a file among them that is not an image would be a broken
+  // slide), unless the field's upload has `preview(false)`.
+  const viewer = useMediaViewer(shown, {}, column.preview !== false);
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   if (shown.length === 0) return null;
   const size = { width: column.size ?? 40, height: column.size ?? 40 };

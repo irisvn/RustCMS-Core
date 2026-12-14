@@ -74,8 +74,8 @@ An image column shows a `media()` field's image, or the first images of a
 `media_list()` field followed by `+n` for the others. `.size(px)` sets their
 side (16 to 160, default 40), `.limit(n)` how many of a list are shown (1 to
 10, default 3). A click on an image opens the [image
-viewer](media.md#the-image-viewer) over all the cell's images (those behind
-`+n` too), without opening the record, unless the field's `FileUpload` has
+viewer](media.md#the-image-viewer) over the images the cell shows, without
+opening the record, unless the field's `FileUpload` has
 `.preview(false)`. On the dashboard's recent records, the column shows one
 small image. A file that does not load (not an image, deleted, or not visible
 to the user, as on the [Media page](media.md#whose-files-a-user-sees)) is a

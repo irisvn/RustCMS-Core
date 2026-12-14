@@ -92,7 +92,9 @@ export function instantToWall(date: Date, zone: string | undefined = panelZone):
   if (!zone) {
     return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
   }
-  return new Date(wallMs(date.getTime(), zone)).toISOString().slice(0, 19);
+  // From the parts: `toISOString` writes years past 9999 as `+010000`.
+  const wall = new Date(wallMs(date.getTime(), zone));
+  return `${pad(wall.getUTCFullYear(), 4)}-${pad(wall.getUTCMonth() + 1)}-${pad(wall.getUTCDate())}T${pad(wall.getUTCHours())}:${pad(wall.getUTCMinutes())}:${pad(wall.getUTCSeconds())}`;
 }
 
 /** Today's date (`YYYY-MM-DD`) in `zone`, the browser's when absent. */

@@ -99,8 +99,18 @@ export function toText(kind: WireKind, value: unknown): string {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** Instants shown in the second run of a repeated hour, by zone and text (a few at most). */
+/**
+ * Instants whose text reads back as another instant (the second run of a
+ * repeated hour, fractions of a second), by zone and text: those of the
+ * record a form shows, forgotten when a form loads another record
+ * ([`forgetShownInstants`]), so text typed elsewhere is read as written.
+ */
 const repeated = new Map<string, Date>();
+
+/** Forgets the instants remembered for the forms shown before (a form loads a record). */
+export function forgetShownInstants() {
+  repeated.clear();
+}
 
 function remember(key: string, instant: Date) {
   if (repeated.size >= 64) repeated.delete(repeated.keys().next().value!);

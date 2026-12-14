@@ -2,6 +2,7 @@ import { en } from "../src/i18n/en";
 import { vi } from "../src/i18n/vi";
 import type { Page } from "@playwright/test";
 import { expect, signIn, test } from "./fixtures";
+import { thisYearsSeededPosts } from "./records";
 
 /** Visible text of the page that is English where Vietnamese differs (a missed translation). */
 async function untranslated(page: Page): Promise<string[]> {
@@ -44,7 +45,7 @@ test("the panel speaks Vietnamese once chosen, on every device", async ({ page, 
     await nav.getByRole("link", { name: "Bài viết", exact: true }).click();
     await expect(page.getByRole("button", { name: "Thêm bài viết" })).toBeVisible();
     // The default filter (this year's posts) and its quick ranges, translated.
-    await expect(page.getByText("15 bản ghi", { exact: true })).toBeVisible();
+    await expect(page.getByText(`${thisYearsSeededPosts()} bản ghi`, { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Năm nay" })).toBeVisible();
     expect(await untranslated(page)).toEqual([]);
 

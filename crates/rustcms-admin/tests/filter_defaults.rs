@@ -218,3 +218,9 @@ fn missing_translations_list_preset_labels() {
 fn fixed_days_are_written_with_four_digits() {
     let _ = DateRange::from(chrono::NaiveDate::from_ymd_opt(10000, 1, 1).unwrap());
 }
+
+#[test]
+#[should_panic(expected = "DateRange::last_days covers at most 36600 days")]
+fn last_days_is_bounded() {
+    let _ = DateRange::last_days(36_601);
+}

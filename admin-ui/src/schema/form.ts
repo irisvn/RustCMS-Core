@@ -5,7 +5,7 @@ import { t } from "@/i18n";
 import type { ComponentSchema, EntrySchema, InputSchema, JsonValue, LayoutSchema } from "@/api/types";
 import { asShownDocument } from "@/lib/rich-text";
 import { reactField, widget } from "@/lib/widgets";
-import { checkText, fromText, toText, type WireKind } from "@/lib/wire";
+import { checkText, forgetShownInstants, fromText, toText, type WireKind } from "@/lib/wire";
 import { type WireValues, formConditions, hasConditions, hiddenFields } from "./conditions";
 import { changeOf, parseState, relationFormValue, relationRowProblems } from "./relation-rows";
 import { parseRows, repeaterFormValue, rowProblems, wireRows } from "./repeater";
@@ -228,6 +228,8 @@ export function fromFormValue(input: InputSchema, value: FormValue): unknown {
 
 /** Form values from a record, or for a new record from the schema's declared defaults. */
 export function defaultValues(inputs: InputSchema[], data?: Record<string, unknown>): FormValues {
+  // Instants remembered from another record's form must not read this one's text.
+  if (data) forgetShownInstants();
   return Object.fromEntries(inputs.map((i) => [i.name, toFormValue(i, data ? data[i.name] : i.default)]));
 }
 
