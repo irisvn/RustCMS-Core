@@ -117,9 +117,7 @@ impl PanelZone {
         // From a leap second, from the second before: chrono would carry it past midnight.
         let wall = self.wall(at);
         let wall = wall.with_nanosecond(wall.nanosecond().min(999_999_999)).unwrap_or(wall);
-        Duration::try_days(days)
-            .and_then(|days| wall.checked_sub_signed(days))
-            .map_or(bound, |wall| self.instant(wall))
+        Duration::try_days(days).and_then(|days| wall.checked_sub_signed(days)).map_or(bound, |wall| self.instant(wall))
     }
 
     /// `at` in RFC 3339 with the zone's offset (`Z` without one), read back
