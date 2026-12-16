@@ -177,16 +177,17 @@ export type FilterParams = Record<string, string>;
 
 const param = (field: string, op: string) => `filter[${field}][${op}]`;
 
-/** The query parameters a filter writes (`filter[field][op]`, its operators only). */
-export function filterKeys(filter: FilterSchema): string[] {
-  const ops = filter.type === "select" ? ["in"] : filter.type === "ternary" ? ["eq"] : filter.type === "date_range" ? ["gte", "lte", "lt"] : [];
-  return ops.map((op) => param(filter.name, op));
-}
-
 /** Query value of an option (strings raw, numbers as digits). */
 const optionParam = (value: JsonValue) => (typeof value === "string" ? value : JSON.stringify(value));
 
 const timed = (kind: string) => kind === "instant" || kind === "local_datetime";
+
+/** The query parameters a filter's control writes and reads (`filter[field][op]`). */
+export function filterKeys(filter: FilterSchema): string[] {
+  const until = timed(filter.valueType) ? "lt" : "lte";
+  const ops = filter.type === "select" ? ["in"] : filter.type === "ternary" ? ["eq"] : filter.type === "date_range" ? ["gte", until] : [];
+  return ops.map((op) => param(filter.name, op));
+}
 
 /** The calendar day after `date` (YYYY-MM-DD). */
 function nextDay(date: string): string {
