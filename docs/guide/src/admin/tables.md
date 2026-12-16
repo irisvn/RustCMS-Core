@@ -5,7 +5,7 @@ sort. Like the form, it is presentation only: which records and fields a
 user sees is decided by the scope, the policy and the field rules, on the
 server.
 
-![The demo's posts list with its filters open](/img/admin/tables-posts-filters.webp)
+![The demo's posts list with its filters open: this year's posts by default, quick ranges under Published at](/img/admin/tables-posts-filters.webp)
 *The demo application: the posts list.*
 
 ## Quick start
@@ -89,7 +89,9 @@ page, and a small `limit` keeps a page light. Only media ids (UUIDs) are
 loaded; another stored value shows nothing.
 
 The demo's posts list shows each post's cover (in the [full
-example](#full-example)).
+example](#full-example)):
+
+![The demo's posts list: a Cover column with a small image for the five newest posts](/img/admin/tables-image-column.webp)
 
 ### Option labels
 
@@ -164,6 +166,8 @@ a time zone to show, enter and filter them in it, whoever opens the panel and
 wherever:
 
 <<< @/../../../examples/demo/src/providers/admin_panel_provider.rs#timezone [src/providers/admin_panel_provider.rs]
+
+![The demo's post form: Published at in the panel's time zone, named GMT+7 next to the input](/img/admin/forms-post-tabs.webp)
 
 | | Without a time zone | With `timezone("Asia/Ho_Chi_Minh")` |
 |---|---|---|
@@ -255,7 +259,8 @@ Relative ranges are worked out by the browser from today in the panel's
 outside it: `this_year()` on `published_at` hides records without a date.
 
 The demo's posts list starts on this year's posts (`published_at` in the
-[full example](#full-example)).
+[full example](#full-example)); its filters show the range and the quick
+ranges under it, as in the picture at the top of this page.
 
 ### Date presets
 
