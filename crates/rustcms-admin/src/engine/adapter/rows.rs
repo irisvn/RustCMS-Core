@@ -782,6 +782,11 @@ pub(super) fn row_repeaters(slug: &str, form: &Form, relations: &[Relation]) -> 
         // Conditions in rows are checked with the child's kinds (`compile_row_rules`).
         for row in crate::engine::repeater::row_inputs(&spec.components) {
             let row_name = row.name.as_str();
+            // The panel keeps a row's own data under `~` keys, as in JSON rows.
+            assert!(
+                !row_name.starts_with('~'),
+                "{here}: input `{row_name}`: a row's input names do not start with `~`"
+            );
             assert!(
                 !row.clear_when_hidden,
                 "{here}: `{row_name}`: `clear_when_hidden` does not apply inside relationship rows"

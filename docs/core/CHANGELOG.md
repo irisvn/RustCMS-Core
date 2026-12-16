@@ -19,7 +19,7 @@ All notable changes are documented here. The format follows
 
 ### Added
 - The panel's time zone (ADR 0049): `AdminProvider::timezone("Asia/Ho_Chi_Minh")`
-  (IANA, checked at boot with `chrono-tz` 0.10.4). Instants are shown (lists,
+  (IANA, checked at boot with `jiff` 1.0.3 and its embedded database). Instants are shown (lists,
   record pages, history, queue, schedules), entered (forms name the zone,
   `GMT+7`) and filtered (date filters, audit log) in it; dashboard buckets and
   periods are days of the zone; CSV exports write instants with its offset
@@ -47,8 +47,8 @@ All notable changes are documented here. The format follows
   posts list shows each cover.
 
 ### Changed
-- `DynResource::counted` takes the panel's zone (`Option<chrono_tz::Tz>`,
-  `rustcms_admin::chrono_tz` re-exported);
+- `DynResource::counted` takes the panel's zone (`&PanelZone`,
+  `rustcms_admin::PanelZone`);
   `exports::CellKind` gains `Instant`; `ColumnType` gains `Image`;
   `ColumnSchema` gains `size`, `limit` and `preview`, `FilterSchema`
   `default` and `presets`. Only code implementing, matching or building

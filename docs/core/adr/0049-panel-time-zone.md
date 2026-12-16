@@ -19,7 +19,7 @@ Filament has `->timezone()` per field and a panel default
 ## Decision
 
 1. **`AdminProvider::timezone(name)`**: an IANA name, checked at boot with
-   `chrono-tz` (an unknown name panics). The database and the API keep UTC
+   `jiff` (an unknown name panics). The database and the API keep UTC
    (ADR 0003 unchanged); the zone is the panel's way of showing and reading
    clock times.
 2. **Without it nothing changes**: shown in the browser's zone, entered in
@@ -58,7 +58,9 @@ Filament has `->timezone()` per field and a panel default
 - `DynResource::counted` gains a parameter and `CellKind` a variant; only
   code implementing or matching them is affected (the engine implements
   `DynResource`).
-- New dependency `chrono-tz` 0.10.4 (2025-07) with `phf` 0.12.1.
+- New dependency `jiff` 1.0.3 (2026-11) with its embedded time zone database
+  (`tzdb-bundle-always`: no lookup of the system's files, the same rules on
+  every host).
 
 ## Review (PR #12, 2026-12-16)
 
@@ -77,9 +79,12 @@ Filament has `->timezone()` per field and a panel default
 - Exports write an instant in UTC when its offset has seconds (local mean
   times: `+07:06:30` would be rounded and move the instant) or its local
   year leaves 0–9999.
-- Known limits, documented: `chrono-tz` 0.10.4 ends recurring changes in
-  2099 (browsers go on, so exports and the panel may differ after that); a
-  historic midnight inside a change of less than an hour starts at the end
+- `jiff` replaces `chrono-tz`, which the PR used: `chrono-tz` is unmaintained
+  (RUSTSEC-2026-0555, refused by the `security` job), and its rules stopped
+  recurring changes in 2099 while browsers go on. `PanelZone` is public
+  (`rustcms_admin::PanelZone`, given to `DynResource::counted`), so no time
+  zone crate is part of the API.
+- Known limits, documented: a historic midnight inside a change of less than an hour starts at the end
   of the change, as other skipped times; SQLite rows written as text with
   another offset compare as text in lists (unchanged from before); a
   top-level field's value in a reaction's snapshot, or set by a reaction, is

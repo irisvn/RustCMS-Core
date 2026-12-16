@@ -111,7 +111,7 @@ impl<R: Resource> ResourceAdapter<R> {
         query: &ListQuery,
         date: Option<&str>,
         ranges: &[(DateTime<Utc>, DateTime<Utc>)],
-        zone: Option<chrono_tz::Tz>,
+        zone: &crate::PanelZone,
     ) -> AppResult<Counted> {
         self.admit_list(ctx, query).await?;
         // Dates and local date-times have no zone: they are compared with the
@@ -120,7 +120,6 @@ impl<R: Resource> ResourceAdapter<R> {
         // also when the clocks skip midnight. A date field holds whole days:
         // every bound moves to the next midnight, so both counting paths agree
         // and "the last 30 days" includes today.
-        let zone = crate::panel::zone::PanelZone(zone);
         let wall = |at: DateTime<Utc>| zone.clock(at).and_utc();
         let day_ranges: Vec<(DateTime<Utc>, DateTime<Utc>)>;
         let ranges = match date.and_then(|d| self.columns.get(d)) {

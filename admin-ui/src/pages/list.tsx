@@ -203,7 +203,8 @@ export function ListPage({ slug, search }: { slug: string; search: ListSearch })
 
   const toggleSort = (name: string) => setSearch({ sort: sort === name ? `-${name}` : name });
   const filters = table.filters.filter((f) => KNOWN_FILTERS.has(f.type));
-  const activeFilters = filters.filter((filter) => Object.entries(search).some(([key, value]) => key.startsWith(`filter[${filter.name}][`) && value));
+  // Only parameters the API is sent count (`listQuery`).
+  const activeFilters = filters.filter((filter) => Object.entries(search).some(([key, value]) => isFilterKey(key) && key.startsWith(`filter[${filter.name}][`) && value));
   const clearFilters = () => setSearch(Object.fromEntries(Object.keys(search).filter((key) => /^filter\[/.test(key)).map((key) => [key, undefined])));
 
   // A completion opens its page only while this list is shown.

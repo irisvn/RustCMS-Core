@@ -550,6 +550,12 @@ refused_at_boot!(
     ])
 );
 refused_at_boot!(
+    a_reserved_name_in_relationship_rows,
+    ReservedRow,
+    "input `~instants`: a row's input names do not start with `~`",
+    Repeater::make("lines").relationship().schema(components![TextInput::make("~instants")])
+);
+refused_at_boot!(
     a_json_rule_in_relationship_rows,
     JsonRule,
     "the child's field decides",

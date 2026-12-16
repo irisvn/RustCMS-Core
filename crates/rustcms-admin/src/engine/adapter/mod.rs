@@ -818,8 +818,9 @@ fn check_image_column(slug: &str, column: &crate::ui::TableColumn, media: Option
     );
 }
 
-/// Conditions a filter's default adds to a list request, by field and bound
-/// (a range: one per end; the operator of an end follows the column's kind).
+/// Conditions a filter's default adds to a list request, by field and
+/// operator as the panel sends them (`in`, `eq`; a range: one per end, whose
+/// operator follows the column's kind but differs from the others).
 fn default_predicates(filter: &crate::ui::TableFilter) -> Vec<(&str, &'static str)> {
     use crate::tables::{FilterDefault, Span};
     let name = filter.name.as_str();
@@ -836,7 +837,8 @@ fn default_predicates(filter: &crate::ui::TableFilter) -> Vec<(&str, &'static st
                 .map(|(_, k)| k)
                 .collect()
         }
-        Some(_) => vec![(name, "value")],
+        Some(FilterDefault::Values(_)) => vec![(name, "in")],
+        Some(FilterDefault::Bool(_)) => vec![(name, "eq")],
     }
 }
 

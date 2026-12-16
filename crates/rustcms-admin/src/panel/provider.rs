@@ -39,7 +39,7 @@ pub struct AdminProvider {
     home: Option<String>,
     date_format: Option<String>,
     datetime_format: Option<String>,
-    time_zone: Option<chrono_tz::Tz>,
+    time_zone: crate::panel::zone::PanelZone,
 }
 
 /// Locales the panel's interface is written in (`admin-ui/src/i18n`).
@@ -67,7 +67,7 @@ impl Default for AdminProvider {
             home: None,
             date_format: None,
             datetime_format: None,
-            time_zone: None,
+            time_zone: Default::default(),
         }
     }
 }
@@ -226,7 +226,7 @@ impl AdminProvider {
     /// # Panics
     /// On a name that is not an IANA time zone.
     pub fn timezone(mut self, name: &str) -> Self {
-        self.time_zone = Some(crate::panel::zone::PanelZone::parse(name));
+        self.time_zone = crate::panel::zone::PanelZone::named(name);
         self
     }
 
@@ -533,7 +533,7 @@ impl ServiceProvider for AdminProvider {
         let translator = std::sync::Arc::new(self.translator.clone());
         let settings = std::sync::Arc::new(self.settings.clone());
         let dashboard = std::sync::Arc::new(self.dashboard.clone());
-        app.bind(crate::panel::zone::PanelZone(self.time_zone));
+        app.bind(self.time_zone.clone());
         app.bind(AdminPanel { brand: self.brand.clone(), registry, translator, settings, custom, dashboard });
         // The look (static theme, runtime branding over it) is served under
         // `assets/brand/`; its stylesheet loads first, so extension styles may refine it.
@@ -554,7 +554,7 @@ impl ServiceProvider for AdminProvider {
             remember: auth.config.remember_days > 0,
             date_format: self.date_format.clone(),
             datetime_format: self.datetime_format.clone(),
-            time_zone: self.time_zone.map(|tz| tz.name().to_owned()),
+            time_zone: self.time_zone.name().map(str::to_owned),
         };
         if serves_panel {
             // Same-origin sockets, also for browsers whose `'self'` misses `ws:`/`wss:`.

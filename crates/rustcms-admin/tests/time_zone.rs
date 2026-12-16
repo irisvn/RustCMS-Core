@@ -5,8 +5,7 @@
 mod support;
 
 use axum::http::StatusCode;
-use chrono::{DateTime, Duration, NaiveTime, TimeZone, Utc};
-use chrono_tz::Tz;
+use chrono::{DateTime, Duration, FixedOffset, NaiveTime, TimeZone, Utc};
 use rustcms_core::{AppBuilder, Config};
 use rustcms_testing::{TestDb, db_test};
 use sea_orm::{ActiveModelTrait, ActiveValue::Set};
@@ -14,7 +13,10 @@ use serde_json::json;
 
 use support::post;
 
-const ZONE: Tz = chrono_tz::Asia::Ho_Chi_Minh;
+/// Asia/Ho_Chi_Minh: UTC+7 all year (no summer time since 1975).
+fn zone() -> FixedOffset {
+    FixedOffset::east_opt(7 * 3600).unwrap()
+}
 
 fn build(config: Config) -> AppBuilder {
     support::app::build_extended(config, |admin| admin.timezone("Asia/Ho_Chi_Minh"))
@@ -38,8 +40,8 @@ async fn add_post(app: &rustcms_testing::TestApp, author: i64, title: &str, at: 
 
 /// The start of today in the zone, as an instant.
 fn zone_midnight() -> DateTime<Utc> {
-    let today = Utc::now().with_timezone(&ZONE).date_naive();
-    ZONE.from_local_datetime(&today.and_time(NaiveTime::MIN)).single().unwrap().with_timezone(&Utc)
+    let today = Utc::now().with_timezone(&zone()).date_naive();
+    zone().from_local_datetime(&today.and_time(NaiveTime::MIN)).single().unwrap().with_timezone(&Utc)
 }
 
 db_test!(the_dashboard_counts_days_of_the_zone, |db: TestDb| async move {
@@ -57,7 +59,7 @@ db_test!(the_dashboard_counts_days_of_the_zone, |db: TestDb| async move {
     let admin = app.acting_as(&users.admin).await;
     let chart = admin.get(&app.admin_api("dashboard/widgets/posts_per_day")).await.json();
     let buckets = chart["buckets"].as_array().unwrap();
-    let today = Utc::now().with_timezone(&ZONE).date_naive();
+    let today = Utc::now().with_timezone(&zone()).date_naive();
     assert_eq!(buckets[6]["start"], json!(today.to_string()), "{chart}");
     let counts: Vec<&str> = buckets.iter().map(|b| b["count"].as_str().unwrap()).collect();
     assert_eq!(&counts[5..], ["1", "1"], "{chart}");
@@ -70,12 +72,12 @@ db_test!(exports_write_instants_with_the_zone_offset, |db: TestDb| async move {
     add_post(&app, users.admin.id, "Late", at).await;
     let admin = app.acting_as(&users.admin).await;
     // The file is named by the zone's date when the server answers: today before or after the request.
-    let before = Utc::now().with_timezone(&ZONE).date_naive();
+    let before = Utc::now().with_timezone(&zone()).date_naive();
     let export = admin.get(&app.admin_api("resources/posts/export")).await;
     export.assert_status(StatusCode::OK);
     let text = export.text();
     assert!(text.contains("2026-12-13T00:30:00+07:00"), "{text}");
-    let after = Utc::now().with_timezone(&ZONE).date_naive();
+    let after = Utc::now().with_timezone(&zone()).date_naive();
     let disposition = export.header("content-disposition").unwrap();
     assert!([before, after].iter().any(|day| disposition.contains(&format!("posts-{day}.csv"))), "{disposition}");
     // The record itself stays in UTC on the wire.

@@ -1177,7 +1177,7 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
         query: &ListQuery,
         date: Option<&str>,
         ranges: &[(chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>)],
-        zone: Option<chrono_tz::Tz>,
+        zone: &crate::PanelZone,
     ) -> AppResult<crate::registry::Counted> {
         ResourceAdapter::counted(self, ctx, query, date, ranges, zone).await
     }

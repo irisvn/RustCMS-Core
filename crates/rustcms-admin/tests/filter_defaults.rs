@@ -181,6 +181,19 @@ resource!(
         DateRangeFilter::make("ends_on").default(DateRange::this_week()),
     ]
 );
+// One field in a select and a ternary filter: `in` and `eq`, two conditions.
+resource!(
+    InAndEq,
+    vec![
+        SelectFilter::make("done").options([("true", "Done")]).default(["true"]),
+        TernaryFilter::make("done").default(true),
+        DateRangeFilter::make("due_on").default(DateRange::this_year()),
+        DateRangeFilter::make("sent_at").default(DateRange::this_year()),
+        DateRangeFilter::make("starts_on").default(DateRange::today()),
+        DateRangeFilter::make("ends_on").default(DateRange::this_week()),
+        SelectFilter::make("kind").options([("bug", "Bug")]).default(["bug"]),
+    ]
+);
 // Integers have no quick ranges.
 resource!(RangeOnANumber, vec![DateRangeFilter::make("rank")]);
 resource!(PresetsOnASelect, vec![SelectFilter::make("kind").options([("bug", "Bug")]).presets([DateRange::today()])]);
@@ -263,6 +276,12 @@ fn presets_need_a_date_column() {
 #[should_panic(expected = "filter defaults make 11 conditions, more than the 10 a list request takes")]
 fn defaults_fit_in_one_request() {
     Registry::new().register::<TooManyDefaults>();
+}
+
+#[test]
+#[should_panic(expected = "filter defaults make 11 conditions")]
+fn in_and_eq_on_one_field_are_two_conditions() {
+    Registry::new().register::<InAndEq>();
 }
 
 #[test]
