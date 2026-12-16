@@ -14,8 +14,9 @@ does not surprise you in production.
 - Excel files; dashboard widgets with sums or averages (widgets count or list
   records).
 - The rare historic days whose midnight, in the panel's time zone, fell inside
-  a change of the clocks of less than an hour (the day starts at the end of the
-  change).
+  a change of the clocks that began the evening before: the day starts as late
+  as the change is long (01:00 for a change from 23:30 to 00:30), so its first
+  minutes count in the day before.
 - Email verification flows (invitations mark the address verified).
 - Mail rate limits shared between instances (`max_per_minute` counts per
   process); DKIM signing; attachments.

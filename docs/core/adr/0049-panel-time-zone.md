@@ -77,15 +77,21 @@ Filament has `->timezone()` per field and a panel default
 - Dashboard comparisons subtract calendar days on the zone's clock
   (`PanelZone::days_before`), not 24-hour periods.
 - Exports write an instant in UTC when its offset has seconds (local mean
-  times: `+07:06:30` would be rounded and move the instant) or its local
-  year leaves 0–9999.
+  times: `+07:06:30` would be rounded and move the instant), its local
+  year leaves 0–9999, or it is past the years the zone database reads (the
+  last hours of 9999). A leap second SQLite gives back keeps the offset.
 - `jiff` replaces `chrono-tz`, which the PR used: `chrono-tz` is unmaintained
   (RUSTSEC-2026-0555, refused by the `security` job), and its rules stopped
   recurring changes in 2099 while browsers go on. `PanelZone` is public
   (`rustcms_admin::PanelZone`, given to `DynResource::counted`), so no time
-  zone crate is part of the API.
-- Known limits, documented: a historic midnight inside a change of less than an hour starts at the end
-  of the change, as other skipped times; SQLite rows written as text with
+  zone crate is part of the API. Names are read from the embedded database
+  only (`TimeZoneDatabase::bundled`: an application enabling `jiff`'s
+  defaults would otherwise make the host's files win), and `Etc/Unknown`
+  (no rules, unknown to browsers) is refused at boot.
+- Known limits, documented: a day whose midnight falls inside a change of
+  the clocks that began the evening before (Toronto, 1919: 23:30 to 00:30)
+  starts as late as the change is long (01:00), as other skipped times, the
+  same in the browser; SQLite rows written as text with
   another offset compare as text in lists (unchanged from before); a
   top-level field's value in a reaction's snapshot, or set by a reaction, is
   read from its text (the first run of a repeated hour); an instant of year

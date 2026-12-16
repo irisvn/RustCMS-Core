@@ -177,6 +177,12 @@ export type FilterParams = Record<string, string>;
 
 const param = (field: string, op: string) => `filter[${field}][${op}]`;
 
+/** The query parameters a filter writes (`filter[field][op]`, its operators only). */
+export function filterKeys(filter: FilterSchema): string[] {
+  const ops = filter.type === "select" ? ["in"] : filter.type === "ternary" ? ["eq"] : filter.type === "date_range" ? ["gte", "lte", "lt"] : [];
+  return ops.map((op) => param(filter.name, op));
+}
+
 /** Query value of an option (strings raw, numbers as digits). */
 const optionParam = (value: JsonValue) => (typeof value === "string" ? value : JSON.stringify(value));
 
