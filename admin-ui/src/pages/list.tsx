@@ -29,6 +29,18 @@ export const NO_FILTERS = { filters: "none" } as const;
 
 const isFilterKey = (key: string) => key.startsWith("filter[");
 
+/**
+ * Rows of a page of a table with an image column, at most: each image loads
+ * its file, and downloads are limited per user (600 a minute).
+ */
+export const IMAGE_PER_PAGE = 25;
+
+/** The page sizes offered with an image column: the list's own up to {@link IMAGE_PER_PAGE}. */
+const imagePageSizes = (options: number[]) => {
+  const sizes = options.filter((n) => n <= IMAGE_PER_PAGE);
+  return sizes.length > 0 ? sizes : [IMAGE_PER_PAGE];
+};
+
 /** The list's query string: only the parameters the API understands, in a stable order. */
 export function listQuery(search: ListSearch): URLSearchParams {
   const params = new URLSearchParams();
@@ -63,13 +75,16 @@ export function ListPage({ slug, search }: { slug: string; search: ListSearch })
   const media = slug === MEDIA_SLUG;
   const [mediaView, setMediaView] = useMediaView();
   const grid = media && mediaView === "grid";
+  // Every image of an image column loads its file: such a table holds a bounded page.
+  const imaged = schema.data?.table.columns.some((c) => c.type === "image") ?? false;
   const query = useMemo(() => {
     const params = listQuery(search);
     // Every thumbnail loads its file: the grid holds a bounded page.
     const asked = Number(params.get("per_page"));
     if (grid && !(asked > 0 && asked <= GRID_PER_PAGE)) params.set("per_page", String(GRID_PER_PAGE));
+    else if (!grid && imaged && asked > IMAGE_PER_PAGE) params.set("per_page", String(IMAGE_PER_PAGE));
     return params;
-  }, [search, grid]);
+  }, [search, grid, imaged]);
   // What an export takes: the list's query without its page.
   const exportQuery = useMemo(() => {
     const params = new URLSearchParams(query);
@@ -143,7 +158,8 @@ export function ListPage({ slug, search }: { slug: string; search: ListSearch })
     if (resetPage) delete next.page;
     // No filter left (cleared, or a search or trash link changed): remembered,
     // so the defaults are not applied to the list the user is looking at.
-    if (Object.keys(next).some(isFilterKey)) delete next.filters;
+    // Only filters the API is sent count (an empty value is none).
+    if (Object.entries(next).some(([key, value]) => isFilterKey(key) && value)) delete next.filters;
     else if (hasDefaults) next.filters = NO_FILTERS.filters;
     void navigate({ to: "/r/$slug", params: { slug }, search: next, replace: true });
   };
@@ -457,7 +473,7 @@ export function ListPage({ slug, search }: { slug: string; search: ListSearch })
                     {bulkActions.length > 0 && <TableCell>{selectOf(record)}</TableCell>}
                     {table.columns.map((c, i) => (
                       <TableCell key={c.name} className={columnClass(c)}>
-                        <Cell column={c} record={record} />
+                        <Cell column={c} record={record} stale={stale} />
                         {i === 0 && record.trashed && <Badge className="ml-2">{t("list.trashedBadge")}</Badge>}
                       </TableCell>
                     ))}
@@ -480,7 +496,7 @@ export function ListPage({ slug, search }: { slug: string; search: ListSearch })
                 value={String(meta.perPage)}
                 onChange={(e) => setSearch({ per_page: e.target.value })}
               >
-                {(grid ? gridPageSizes(table.perPageOptions) : table.perPageOptions).map((n) => (
+                {(grid ? gridPageSizes(table.perPageOptions) : imaged ? imagePageSizes(table.perPageOptions) : table.perPageOptions).map((n) => (
                   <option key={n} value={n}>
                     {n}
                   </option>

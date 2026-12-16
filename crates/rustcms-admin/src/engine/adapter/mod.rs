@@ -553,8 +553,20 @@ impl<R: Resource> ResourceAdapter<R> {
                  nullable column (a `belongs_to` filter picks records)",
                 filter.name
             );
-            check_filter_default(slug, filter, field(&filter.name).is_some_and(|f| f.belongs_to.is_some()));
+            check_filter_default(
+                slug,
+                filter,
+                columns[&filter.name].kind,
+                field(&filter.name).is_some_and(|f| f.belongs_to.is_some()),
+            );
         }
+        // A bare link opens the list on every default at once: they fit in one request.
+        let predicates: usize = table_ui.filters.iter().map(default_predicates).sum();
+        assert!(
+            predicates <= Limits::default().filters,
+            "resource `{slug}`: filter defaults make {predicates} conditions, more than the {} a list request takes",
+            Limits::default().filters
+        );
         if let Some(sort) = &table_ui.default_sort {
             let name = sort.trim_start_matches('-');
             assert!(
@@ -805,22 +817,49 @@ fn check_image_column(slug: &str, column: &crate::ui::TableColumn, media: Option
     );
 }
 
-/// A filter's default suits its type and options; presets only on date ranges.
-fn check_filter_default(slug: &str, filter: &crate::ui::TableFilter, belongs_to: bool) {
+/// Conditions a filter's default adds to a list request (a range: one per bound).
+fn default_predicates(filter: &crate::ui::TableFilter) -> usize {
+    use crate::tables::{FilterDefault, Span};
+    match &filter.default {
+        None => 0,
+        Some(FilterDefault::Range(range)) => match range.span {
+            Span::Fixed { from, until } => usize::from(from.is_some()) + usize::from(until.is_some()),
+            _ => 2,
+        },
+        Some(_) => 1,
+    }
+}
+
+/// A filter's default suits its type, its options and its column, as a list
+/// request would read it; presets only on date ranges of date columns.
+fn check_filter_default(slug: &str, filter: &crate::ui::TableFilter, kind: FieldKind, belongs_to: bool) {
     use crate::ui::{FilterDefault, FilterType, NONE_OPTION};
     let name = &filter.name;
     assert!(
         filter.presets.is_none() || filter.kind == FilterType::DateRange,
         "resource `{slug}`: filter `{name}` has presets but is not a date range filter"
     );
+    let dates = matches!(kind, FieldKind::Date | FieldKind::LocalDateTime | FieldKind::Instant);
+    assert!(
+        filter.presets.is_none() || dates,
+        "resource `{slug}`: filter `{name}` has presets but its column is not a date or date-time"
+    );
     let Some(default) = &filter.default else { return };
+    assert!(!belongs_to, "resource `{slug}`: filter `{name}` picks records and takes no default");
     match (filter.kind, default) {
         (FilterType::Select, FilterDefault::Values(values)) => {
-            assert!(!belongs_to, "resource `{slug}`: filter `{name}` picks records and takes no default");
-            // The panel's select shows one value; `in` lists are split on commas.
+            // The panel's select shows one value; `in` lists are split on commas
+            // and trimmed, and an empty value is no filter at all.
             assert!(
-                values.len() == 1 && !values[0].contains(','),
-                "resource `{slug}`: filter `{name}` starts at one option (without a comma), not {values:?}"
+                values.len() == 1 && !values[0].contains(',') && !values[0].is_empty() && values[0].trim() == values[0],
+                "resource `{slug}`: filter `{name}` starts at one option (without a comma, not empty or padded), not \
+                 {values:?}"
+            );
+            let value = &values[0];
+            assert!(
+                value == NONE_OPTION && filter.none.is_some()
+                    || kind.decode(&kind.from_query(&serde_json::Value::String(value.clone()))).is_ok(),
+                "resource `{slug}`: default `{value}` of filter `{name}` is not a value of its column"
             );
             // Query values: strings as written, other JSON (numbers, booleans) as text.
             let query = |value: &serde_json::Value| match value {
@@ -835,7 +874,14 @@ fn check_filter_default(slug: &str, filter: &crate::ui::TableFilter, belongs_to:
                 );
             }
         }
-        (FilterType::Ternary, FilterDefault::Bool(_)) | (FilterType::DateRange, FilterDefault::Range(_)) => {}
+        (FilterType::Ternary, FilterDefault::Bool(_)) => assert!(
+            kind == FieldKind::Bool,
+            "resource `{slug}`: filter `{name}` starts at yes or no but its column is not a boolean"
+        ),
+        (FilterType::DateRange, FilterDefault::Range(_)) => assert!(
+            dates,
+            "resource `{slug}`: filter `{name}` starts at a range but its column is not a date or date-time"
+        ),
         (kind, default) => panic!("resource `{slug}`: filter `{name}` ({kind:?}) cannot start at {default:?}"),
     }
 }

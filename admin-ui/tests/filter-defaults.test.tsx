@@ -93,11 +93,19 @@ describe("the list", () => {
     },
   };
   const asked: string[] = [];
+  // A table with an image column (some tests).
+  let imageColumn = false;
+  const cover = { type: "image", name: "cover", label: "Cover", valueType: "uuid", sortable: false, searchable: false, size: 40 };
   const server = setupServer(
     http.get("*/admin/api/auth/me", () => HttpResponse.json({ user: { id: "1", name: "A", email: "a@b.c" }, guard: "admin", permissions: [], superAdmin: true })),
     http.get("*/admin/api/auth/csrf", () => HttpResponse.json({ csrfToken: "t", userId: "1" })),
     http.get("*/admin/api/panel", () => HttpResponse.json({ brand: "T", user: { id: "1", name: "A", email: "a@b.c" }, navigation: [schema.resource] })),
-    http.get("*/admin/api/resources/posts/schema", () => HttpResponse.json({ ...schema, operation: "view" })),
+    http.get("*/admin/api/resources/posts/schema", () =>
+      HttpResponse.json({
+        ...schema,
+        table: { ...schema.table, columns: imageColumn ? [...schema.table.columns, cover] : schema.table.columns },
+        operation: "view",
+      })),
     http.get("*/admin/api/resources/posts/records", ({ request }) => {
       asked.push(new URL(request.url).search);
       return HttpResponse.json({ data: [], meta: { page: 1, perPage: 25, total: 0, lastPage: 1 } });
@@ -173,6 +181,26 @@ describe("the list", () => {
   it("drops the page and ignores empty filters when applying the defaults", async () => {
     mount("?page=7&filter[published][eq]=");
     await waitFor(() => expect(router.state.location.search).toEqual(thisYear));
+  });
+
+  it("a search erased next to an empty filter keeps the list unfiltered", async () => {
+    mount("?search=Post&filter[published][eq]=");
+    await userEvent.clear(await screen.findByLabelText("Search"));
+    await waitFor(() => expect(router.state.location.search).toEqual({ filters: "none" }));
+    expect(screen.getByLabelText("Day from")).toHaveValue("");
+  });
+
+  it("a table with an image column holds at most 25 rows a page", async () => {
+    imageColumn = true;
+    try {
+      mount("?filters=none&per_page=100");
+      const sizes = await screen.findByLabelText("Per page");
+      await waitFor(() => expect(asked.length).toBeGreaterThan(0));
+      expect(asked.every((q) => q.includes("per_page=25"))).toBe(true);
+      expect([...sizes.querySelectorAll("option")].map((o) => o.getAttribute("value"))).toEqual(["10", "25"]);
+    } finally {
+      imageColumn = false;
+    }
   });
 
   it("asks for no records before the defaults are applied", async () => {

@@ -30,7 +30,7 @@ function wallFormatter(zone: string): Intl.DateTimeFormat {
   let found = formatters.get(zone);
   if (!found) {
     found = new Intl.DateTimeFormat("en-US", {
-      timeZone: zone, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23",
+      timeZone: zone, era: "short", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23",
     });
     formatters.set(zone, found);
   }
@@ -43,8 +43,10 @@ const DAY = 86_400_000;
 function wallMs(ms: number, zone: string): number {
   const parts = wallFormatter(zone).formatToParts(new Date(ms));
   const n = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  // Years of an era: 1 BC is year 0.
+  const bc = parts.find((p) => p.type === "era")?.value === "BC";
   const wall = new Date(Date.UTC(2000, n("month") - 1, n("day"), n("hour") % 24, n("minute"), n("second")));
-  wall.setUTCFullYear(n("year"));
+  wall.setUTCFullYear(bc ? 1 - n("year") : n("year"));
   return wall.getTime() + (ms % 1000 + 1000) % 1000;
 }
 
@@ -71,8 +73,10 @@ export function wallToInstant(wall: string, zone: string | undefined = panelZone
   const read = [asUtc.getUTCFullYear(), asUtc.getUTCMonth() + 1, asUtc.getUTCDate(), asUtc.getUTCHours(), asUtc.getUTCMinutes(), asUtc.getUTCSeconds()];
   if (Number.isNaN(asUtc.getTime()) || read.some((n, i) => n !== parts[i])) return null;
   if (!zone) {
-    const local = new Date(2000, mo - 1, d, h, mi, s);
-    local.setFullYear(y);
+    // Set as a whole: a day built in another year first could fall in that year's change of the clocks.
+    const local = new Date(0);
+    local.setFullYear(y, mo - 1, d);
+    local.setHours(h, mi, s, 0);
     return local;
   }
   const target = asUtc.getTime();

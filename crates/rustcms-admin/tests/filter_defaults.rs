@@ -23,6 +23,10 @@ pub mod note {
         pub kind: Option<String>,
         pub status: String,
         pub owner_id: Option<i32>,
+        pub done: bool,
+        pub due_on: Option<Date>,
+        pub sent_at: Option<DateTimeUtc>,
+        pub rank: i32,
     }
 
     #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
@@ -38,6 +42,10 @@ fn fields() -> Vec<Field> {
         Field::column(C::Kind).filterable(),
         Field::column(C::Status).filterable(),
         Field::column(C::OwnerId).filterable().belongs_to("default_notes"),
+        Field::column(C::Done).filterable(),
+        Field::column(C::DueOn).filterable(),
+        Field::column(C::SentAt).filterable(),
+        Field::column(C::Rank).filterable(),
     ]
 }
 
@@ -68,22 +76,22 @@ resource!(
     Notes,
     vec![
         SelectFilter::make("kind").options([("bug", "Bug"), ("idea", "Idea")]).none("No kind").default(["~none"]),
-        TernaryFilter::make("title").default(false),
-        DateRangeFilter::make("status").default(DateRange::this_year()),
+        TernaryFilter::make("done").default(false),
+        DateRangeFilter::make("due_on").default(DateRange::this_year()),
     ]
 );
 
 resource!(
     Presets,
     vec![
-        DateRangeFilter::make("kind").presets([
+        DateRangeFilter::make("due_on").presets([
             DateRange::last_days(14).label("Two weeks"),
             DateRange::between(
                 chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
                 chrono::NaiveDate::from_ymd_opt(2026, 3, 31).unwrap()
             ),
         ]),
-        DateRangeFilter::make("status").presets([]),
+        DateRangeFilter::make("sent_at").presets([]),
     ]
 );
 
@@ -139,6 +147,23 @@ resource!(WithAComma, vec![SelectFilter::make("kind").options([("a,b", "Both")])
 resource!(NoneWithoutOption, vec![SelectFilter::make("kind").options([("bug", "Bug")]).default(["~none"])]);
 resource!(OnARelation, vec![SelectFilter::make("owner_id").default(["1"])]);
 resource!(WrongType, vec![DateRangeFilter::make("status").default(true)]);
+resource!(EmptyOption, vec![SelectFilter::make("kind").options([("", "Empty")]).default([""])]);
+resource!(PaddedOption, vec![SelectFilter::make("kind").options([(" bug", "Bug")]).default([" bug"])]);
+resource!(NotANumber, vec![SelectFilter::make("rank").options([("high", "High")]).default(["high"])]);
+resource!(TernaryOnText, vec![TernaryFilter::make("status").default(true)]);
+resource!(RangeOnText, vec![DateRangeFilter::make("status").default(DateRange::today())]);
+resource!(PresetsOnText, vec![DateRangeFilter::make("status").presets([DateRange::today()])]);
+resource!(
+    TooManyDefaults,
+    vec![
+        DateRangeFilter::make("due_on").default(DateRange::this_year()),
+        DateRangeFilter::make("sent_at").default(DateRange::this_year()),
+        DateRangeFilter::make("due_on").default(DateRange::today()),
+        DateRangeFilter::make("sent_at").default(DateRange::today()),
+        DateRangeFilter::make("due_on").default(DateRange::this_week()),
+        TernaryFilter::make("done").default(true),
+    ]
+);
 resource!(PresetsOnASelect, vec![SelectFilter::make("kind").options([("bug", "Bug")]).presets([DateRange::today()])]);
 
 #[test]
@@ -148,13 +173,15 @@ fn a_select_default_is_one_of_its_options() {
 }
 
 #[test]
-#[should_panic(expected = "filter `kind` starts at one option (without a comma), not [\"bug\", \"idea\"]")]
+#[should_panic(
+    expected = "filter `kind` starts at one option (without a comma, not empty or padded), not [\"bug\", \"idea\"]"
+)]
 fn a_select_default_is_one_option() {
     Registry::new().register::<TwoValues>();
 }
 
 #[test]
-#[should_panic(expected = "filter `kind` starts at one option (without a comma)")]
+#[should_panic(expected = "filter `kind` starts at one option (without a comma, not empty or padded)")]
 fn a_select_default_has_no_comma() {
     Registry::new().register::<WithAComma>();
 }
@@ -175,6 +202,48 @@ fn a_belongs_to_filter_takes_no_default() {
 #[should_panic(expected = "filter `status` (DateRange) cannot start at Bool(true)")]
 fn a_default_suits_the_filter_type() {
     Registry::new().register::<WrongType>();
+}
+
+#[test]
+#[should_panic(expected = "filter `kind` starts at one option (without a comma, not empty or padded)")]
+fn a_select_default_is_not_empty() {
+    Registry::new().register::<EmptyOption>();
+}
+
+#[test]
+#[should_panic(expected = "filter `kind` starts at one option (without a comma, not empty or padded)")]
+fn a_select_default_is_not_padded() {
+    Registry::new().register::<PaddedOption>();
+}
+
+#[test]
+#[should_panic(expected = "default `high` of filter `rank` is not a value of its column")]
+fn a_select_default_is_a_value_of_its_column() {
+    Registry::new().register::<NotANumber>();
+}
+
+#[test]
+#[should_panic(expected = "filter `status` starts at yes or no but its column is not a boolean")]
+fn a_ternary_default_needs_a_boolean_column() {
+    Registry::new().register::<TernaryOnText>();
+}
+
+#[test]
+#[should_panic(expected = "filter `status` starts at a range but its column is not a date or date-time")]
+fn a_range_default_needs_a_date_column() {
+    Registry::new().register::<RangeOnText>();
+}
+
+#[test]
+#[should_panic(expected = "filter `status` has presets but its column is not a date or date-time")]
+fn presets_need_a_date_column() {
+    Registry::new().register::<PresetsOnText>();
+}
+
+#[test]
+#[should_panic(expected = "filter defaults make 11 conditions, more than the 10 a list request takes")]
+fn defaults_fit_in_one_request() {
+    Registry::new().register::<TooManyDefaults>();
 }
 
 #[test]

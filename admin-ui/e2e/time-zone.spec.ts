@@ -15,9 +15,12 @@ test("instants are entered, shown and filtered in the panel's time zone", async 
   const tag = Date.now().toString(36);
   await signIn(page, "admin@example.test");
   // 09:00 and 00:30 on 13 December in Hanoi; the second is still the 12th in UTC.
-  const morning = await createPost(page, `Zoned morning ${tag}`, "2026-12-13T02:00:00Z");
-  const night = await createPost(page, `Zoned night ${tag}`, "2026-12-12T17:30:00Z");
+  // Each post is cleaned up once created, even if the next one fails.
+  const created: string[] = [];
   try {
+    const morning = await createPost(page, `Zoned morning ${tag}`, "2026-12-13T02:00:00Z");
+    created.push(morning);
+    created.push(await createPost(page, `Zoned night ${tag}`, "2026-12-12T17:30:00Z"));
     // The form shows the zone's clock and names it.
     await page.goto(`/admin/r/posts/records/${morning}/edit`);
     await page.getByRole("tab", { name: "Publishing" }).click();
@@ -49,7 +52,7 @@ test("instants are entered, shown and filtered in the panel's time zone", async 
     await expect(page.getByRole("row", { name: /Zoned (morning|night)/ })).toHaveCount(0);
   } finally {
     // Leave nothing behind, not even in the trash (count-based specs read the posts).
-    for (const key of [morning, night]) {
+    for (const key of created) {
       await trashPost(page, key);
       await adminApi(page, "DELETE", `resources/posts/records/${encodeURIComponent(key)}/force`);
     }

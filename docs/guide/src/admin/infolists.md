@@ -64,7 +64,7 @@ a [computed value](#computed-values). Every entry takes `label`, `help`,
 | `RepeatableEntry` | a JSON field holding rows ([repeaters](forms.md#repeaters)), or with `relationship()` a has-many relation's records | `schema(components![…])`: the entries of each row; `relationship()`, `limit(n)` |
 
 - **Dates and times** follow the field's kind: dates in the user's language,
-  instants in their time zone. `date_format("d MMMM yyyy")` on the entry of a
+  instants in the panel's [time zone](tables.md#time-zone) (the user's without one). `date_format("d MMMM yyyy")` on the entry of a
   date field, or the panel's pattern, writes them as a
   [date format](tables.md#date-formats) says (not on computed values, row
   keys or panel pages' data, which have no declared kind).

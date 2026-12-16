@@ -59,3 +59,24 @@ Filament has `->timezone()` per field and a panel default
   code implementing or matching them is affected (the engine implements
   `DynResource`).
 - New dependency `chrono-tz` 0.10.4 (2025-07) with `phf` 0.12.1.
+
+## Review (PR #12, 2026-12-16)
+
+- Repeater rows keep, per row, the stored instants their text cannot give
+  back (`~instants` in the row's form value: the second run of a repeated
+  hour, fractions of a second) and send them back unchanged while their text
+  is; text typed again reads as written. This replaces a module-wide map by
+  zone and text, which mixed up two rows showing the same hour.
+- Without a zone, browser-local text is built in its own year (building it
+  in 2000 first moved times that fell in that year's change of the clocks).
+  Years are read with their era (year 0 is 1 BC).
+- Dashboard comparisons subtract calendar days on the zone's clock
+  (`PanelZone::days_before`), not 24-hour periods.
+- Exports write an instant in UTC when its offset has seconds (local mean
+  times: `+07:06:30` would be rounded and move the instant) or its local
+  year leaves 0–9999.
+- Known limits, documented: `chrono-tz` 0.10.4 ends recurring changes in
+  2099 (browsers go on, so exports and the panel may differ after that); a
+  historic midnight inside a change of less than an hour starts at the end
+  of the change, as other skipped times; SQLite rows written as text with
+  another offset compare as text in lists (unchanged from before).

@@ -84,7 +84,9 @@ takes no options, color, date format or custom cell.
 
 Images are loaded lazily, as the rows come into view, at their full size (no
 thumbnails) and count toward the 600 [downloads](media.md#downloads) a user
-may make per minute: keep `limit` small on long lists.
+may make per minute: a list with an image column shows at most 25 rows a
+page, and a small `limit` keeps a page light. Only media ids (UUIDs) are
+loaded; another stored value shows nothing.
 
 The demo's posts list shows each post's cover (in the [full
 example](#full-example)).
@@ -167,8 +169,8 @@ wherever:
 |---|---|---|
 | Lists, record pages, history, queue, schedules | the browser's zone | the panel's |
 | Forms (`DateTimePicker`) | UTC (the input says so) | the panel's (the input names it, `GMT+7`) |
-| Date filters | days of the browser's zone | days of the panel's |
-| Dashboard charts and periods | days of UTC | days of the panel's |
+| Date filters, the audit log's From and To | days of the browser's zone | days of the panel's |
+| Dashboard charts and compared periods | days of UTC | days of the panel's |
 | CSV exports | `2026-12-13T02:00:00Z` | `2026-12-13T09:00:00+07:00` (the same instant) |
 
 The name is an IANA time zone (`Europe/Berlin`, `America/New_York`, `UTC`);
@@ -176,6 +178,10 @@ another stops the boot. Where the clocks change, a time they skip is entered
 as the time after the change and a time they repeat as its first occurrence.
 Dates and local date-times have no zone and are never shifted. The API and
 the database keep instants in UTC (the [wire format](../reference/wire-format.md)).
+A saved form sends only the fields the user changed, and the rows of a
+repeater send back their untouched instants as they were stored (the second
+of a repeated hour, fractions of a second). An export writes in UTC the rare
+instants whose offset has seconds (local mean times before 1900 or so).
 
 ### Counts
 
@@ -338,10 +344,15 @@ The boot stops when:
 - a filter's field is not `.filterable()`;
 - a filter with `.none(..)` is not a `SelectFilter` on a nullable column, or is
   on a `belongs_to` field;
-- a filter's [default](#default-values) does not suit its type, is not exactly
-  one of a select filter's options, or is on a `belongs_to` filter; `.presets(..)`
-  is given to a filter that is not a date range; `DateRange::last_days(0)` or
-  `between` with `from` after `until`;
+- a filter's [default](#default-values) does not suit its type or its column
+  (yes or no on a boolean column, a range on a date, date-time or instant
+  column), is not exactly one of a select filter's options (not empty, without
+  a comma or surrounding spaces, a value of the column), or is on a
+  `belongs_to` filter; the defaults together make more than 10 conditions (a
+  range counts one per end); `.presets(..)` is given to a filter that is not a
+  date range, or to one whose column is not a date, date-time or instant;
+  `DateRange::last_days(n)` outside 1 to 36,600, `between` with `from` after
+  `until`, or a fixed day outside the years 0 to 9999;
 - the default sort's field is not `.sortable()`;
 - a cell name is not `vendor/name` (each part 1 to 32 characters of `a-z`,
   `0-9` and `-`), or its props exceed 4 KiB;

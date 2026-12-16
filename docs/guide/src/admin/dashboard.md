@@ -41,8 +41,8 @@ Widget::stat("published", "posts").label("Published").filter("published", Filter
 
 | Widget | Shows |
 |---|---|
-| `Widget::stat(name, resource)` | how many records the user may list; with `compare_last_days(days, date)` (1 to 3,660 days), those whose `date` is in the last `days`, against the `days` before |
-| `Widget::chart(name, resource, date)` | records per `Bucket::Day` (default), `Week` (ISO, from Monday) or `Month`, by the date field `date`, for the `last(n)` buckets (1 to 60, default 14), in UTC |
+| `Widget::stat(name, resource)` | how many records the user may list; with `compare_last_days(days, date)` (1 to 3,660 days), those whose `date` is in the last `days`, against the `days` before (calendar days of the panel's [time zone](tables.md#time-zone): across a change of the clocks, a day ago is the same time yesterday) |
+| `Widget::chart(name, resource, date)` | records per `Bucket::Day` (default), `Week` (ISO, from Monday) or `Month`, by the date field `date`, for the `last(n)` buckets (1 to 60, default 14), in days of the panel's [time zone](tables.md#time-zone) (UTC without one) |
 | `Widget::recent(name, resource)` | the first `limit(n)` records (1 to 20, default 5) of the list in `sort` order (default: the table's `default_sort`), with `columns`, shown as the resource shows them (option labels, the table column's custom cell or badge, dates as the table shows them, related records by title) |
 
 Every widget also takes:

@@ -47,7 +47,7 @@ db_test!(the_dashboard_counts_days_of_the_zone, |db: TestDb| async move {
     let (app, users) = support::app::setup_built(db, config, build).await;
     // Not across the zone's midnight (17:00 UTC): the test and the server must agree on today.
     let next = zone_midnight() + Duration::days(1) - Utc::now();
-    if next < Duration::minutes(1) {
+    if next < Duration::minutes(3) {
         tokio::time::sleep(next.to_std().unwrap_or_default() + std::time::Duration::from_secs(1)).await;
     }
     let midnight = zone_midnight();
@@ -69,13 +69,15 @@ db_test!(exports_write_instants_with_the_zone_offset, |db: TestDb| async move {
     let at = DateTime::parse_from_rfc3339("2026-12-12T17:30:00Z").unwrap().with_timezone(&Utc);
     add_post(&app, users.admin.id, "Late", at).await;
     let admin = app.acting_as(&users.admin).await;
+    // The file is named by the zone's date when the server answers: today before or after the request.
+    let before = Utc::now().with_timezone(&ZONE).date_naive();
     let export = admin.get(&app.admin_api("resources/posts/export")).await;
     export.assert_status(StatusCode::OK);
     let text = export.text();
     assert!(text.contains("2026-12-13T00:30:00+07:00"), "{text}");
-    let today = Utc::now().with_timezone(&ZONE).date_naive();
+    let after = Utc::now().with_timezone(&ZONE).date_naive();
     let disposition = export.header("content-disposition").unwrap();
-    assert!(disposition.contains(&format!("posts-{today}.csv")), "{disposition}");
+    assert!([before, after].iter().any(|day| disposition.contains(&format!("posts-{day}.csv"))), "{disposition}");
     // The record itself stays in UTC on the wire.
     let list = admin.get(&app.admin_api("resources/posts/records")).await.json();
     let stored = list["data"][0]["data"]["published_at"].as_str().unwrap_or_else(|| panic!("{list}")).to_owned();

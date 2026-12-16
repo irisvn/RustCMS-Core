@@ -52,8 +52,9 @@ the session) and `DateRangePicker` presets in plugins.
 
 ## Consequences
 
-- A list with defaults waits for its schema before asking for records (one
-  round trip on the first visit; the schema is cached after).
+- A list waits for its schema before asking for records (one round trip on
+  the first visit; the schema is cached after): it tells whether defaults
+  apply and whether an image column bounds the page.
 - Records outside the default are hidden until the user clears it: a demo
   default `this_year()` on `published_at` hides drafts (no date). Applications
   choose defaults knowing that.
@@ -61,3 +62,17 @@ the session) and `DateRangePicker` presets in plugins.
   loaded (a tab left open past midnight).
 - Not done: defaults on `belongs_to` filters, a "reset to defaults" button,
   a server-side `custom` range.
+
+## Review (PR #12, 2026-12-16)
+
+- Boot checks a default as a list request reads it: a select value not
+  empty, without a comma or surrounding spaces, and a value of the column; a
+  ternary default on a boolean column; a range (default or presets) on a
+  date, date-time or instant column; no default on a `belongs_to` filter,
+  whatever its type; the defaults together at most the 10 conditions a list
+  request takes (a range counts one per end).
+- Whether a change leaves the list without filters counts only filters with
+  a value (an empty `filter[..]` key no longer brings the defaults back).
+- Image columns: a list with one offers at most 25 rows a page (each image
+  is a download, 600 a minute per user); only UUIDs make a file URL; rows of
+  the previous query open no viewer.
