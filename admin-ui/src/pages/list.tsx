@@ -17,7 +17,7 @@ import { SchemaFormDialog } from "@/components/schema-form-dialog";
 import { ExportButton, ExportsPanel } from "@/components/exports";
 import { Input, NativeSelect } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Cell, FilterControl, KNOWN_FILTERS, columnClass, defaultParams, type FilterParams } from "@/renderers/table";
+import { Cell, FilterControl, KNOWN_FILTERS, columnClass, defaultParams, filterKeys, type FilterParams } from "@/renderers/table";
 import { cn } from "@/lib/utils";
 import { GRID_PER_PAGE, MEDIA_SLUG, MediaGrid, MediaUploader, MediaViewToggle, gridPageSizes, uploadCollection, useMediaView } from "@/renderers/media-library";
 import { errorText, formatCount, later, t as translate, useT } from "@/i18n";
@@ -203,8 +203,10 @@ export function ListPage({ slug, search }: { slug: string; search: ListSearch })
 
   const toggleSort = (name: string) => setSearch({ sort: sort === name ? `-${name}` : name });
   const filters = table.filters.filter((f) => KNOWN_FILTERS.has(f.type));
-  // Only parameters the API is sent count (`listQuery`).
-  const activeFilters = filters.filter((filter) => Object.entries(search).some(([key, value]) => isFilterKey(key) && key.startsWith(`filter[${filter.name}][`) && value));
+  // A filter is active when a parameter it writes has a value (two filters may share a field).
+  const activeFilters = filters.filter((filter) => filterKeys(filter).some((key) => (search as Record<string, unknown>)[key]));
+  // Any filter parameter the API is sent can be cleared, even one no control writes.
+  const filtering = Object.entries(search).some(([key, value]) => isFilterKey(key) && value);
   const clearFilters = () => setSearch(Object.fromEntries(Object.keys(search).filter((key) => /^filter\[/.test(key)).map((key) => [key, undefined])));
 
   // A completion opens its page only while this list is shown.
@@ -377,7 +379,7 @@ export function ListPage({ slug, search }: { slug: string; search: ListSearch })
               </div>
             )}
             {filters.length > 0 && <Button variant="outline" aria-expanded={filtersOpen} aria-controls={filtersId} onClick={() => setFiltersOpen((value) => !value)}><ListFilter />{t("list.filters")}{activeFilters.length > 0 && <span className="rounded bg-muted px-1.5 text-xs">{activeFilters.length}</span>}</Button>}
-            {activeFilters.length > 0 && <Button variant="ghost" size="sm" onClick={clearFilters}><X />{t("list.clearFilters")}</Button>}
+            {filtering && <Button variant="ghost" size="sm" onClick={clearFilters}><X />{t("list.clearFilters")}</Button>}
             {trash && (
               <NativeSelect aria-label={t("list.trashedRecords")} className="w-44" value={trashMode} onChange={(e) => setSearch({ trashed: e.target.value || undefined })}>
                 <option value="">{t("list.withoutTrashed")}</option>

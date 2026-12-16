@@ -5,7 +5,7 @@
 //! time zone database `jiff` embeds.
 
 use chrono::{DateTime, Datelike, Duration, FixedOffset, NaiveDate, NaiveDateTime, SecondsFormat, Timelike, Utc};
-use jiff::tz::TimeZone;
+use jiff::tz::{TimeZone, TimeZoneDatabase};
 
 /// The panel's time zone (`AdminProvider::timezone`), as
 /// [`DynResource::counted`](crate::DynResource::counted) takes it; the
@@ -14,13 +14,19 @@ use jiff::tz::TimeZone;
 pub struct PanelZone(pub(crate) Option<TimeZone>);
 
 impl PanelZone {
-    /// The zone named `name` (IANA, e.g. `Asia/Ho_Chi_Minh`).
+    /// The zone named `name` (IANA, e.g. `Asia/Ho_Chi_Minh`), from the
+    /// database `jiff` embeds, never the host's (`TimeZone::get` would prefer
+    /// the system's files if an application enabled `jiff`'s defaults).
     ///
     /// # Panics
-    /// On a name that is not one.
+    /// On a name that is not one (`Etc/Unknown` included: it has no rules
+    /// and browsers do not know it).
     pub(crate) fn parse(name: &str) -> TimeZone {
-        TimeZone::get(name)
-            .unwrap_or_else(|_| panic!("timezone {name:?} is not an IANA time zone (e.g. \"Asia/Ho_Chi_Minh\")"))
+        TimeZoneDatabase::bundled()
+            .get(name)
+            .ok()
+            .filter(|tz| !tz.is_unknown() && tz.iana_name().is_some())
+            .unwrap_or_else(|| panic!("timezone {name:?} is not an IANA time zone (e.g. \"Asia/Ho_Chi_Minh\")"))
     }
 
     /// The panel zone named `name` (see [`Self::parse`]).
@@ -33,9 +39,13 @@ impl PanelZone {
         self.0.as_ref().and_then(TimeZone::iana_name)
     }
 
-    /// `at` as a `jiff` timestamp (None outside its years, -9999 to 9999).
+    /// `at` as a `jiff` timestamp (None outside its years, -9999 to 9999). A
+    /// leap second (`chrono` counts it as fractions of a second past 1) is
+    /// read as the last instant of the second before: only its offset is
+    /// looked up.
     fn timestamp(at: DateTime<Utc>) -> Option<jiff::Timestamp> {
-        jiff::Timestamp::new(at.timestamp(), i32::try_from(at.timestamp_subsec_nanos()).ok()?).ok()
+        let nanos = i128::from(at.timestamp_subsec_nanos().min(999_999_999));
+        jiff::Timestamp::from_nanosecond(i128::from(at.timestamp()) * 1_000_000_000 + nanos).ok()
     }
 
     /// The offset of the zone at `at`, in seconds (None without a zone, or
@@ -78,8 +88,9 @@ impl PanelZone {
                 i32::try_from(wall.nanosecond()).ok()?,
             )
             .ok()?;
-            let at = tz.to_ambiguous_timestamp(civil).compatible().ok()?;
-            DateTime::from_timestamp(at.as_second(), u32::try_from(at.subsec_nanosecond()).ok()?)
+            let nanos = tz.to_ambiguous_timestamp(civil).compatible().ok()?.as_nanosecond();
+            let (seconds, nanos) = (nanos.div_euclid(1_000_000_000), nanos.rem_euclid(1_000_000_000));
+            DateTime::from_timestamp(i64::try_from(seconds).ok()?, u32::try_from(nanos).ok()?)
         });
         zoned.unwrap_or_else(|| wall.and_utc())
     }
@@ -90,15 +101,20 @@ impl PanelZone {
     }
 
     /// The instant `days` calendar days before `at` on the zone's clock (a
-    /// day is not always 24 hours in a time zone).
+    /// day is not always 24 hours in a time zone); the first instant `chrono`
+    /// holds if that is before it.
     pub(crate) fn days_before(&self, at: DateTime<Utc>, days: i64) -> DateTime<Utc> {
-        self.instant(self.wall(at) - Duration::days(days))
+        Duration::try_days(days)
+            .and_then(|days| self.wall(at).checked_sub_signed(days))
+            .map_or(DateTime::<Utc>::MIN_UTC, |wall| self.instant(wall))
     }
 
     /// `at` in RFC 3339 with the zone's offset (`Z` without one), read back
     /// as the same instant: an offset with seconds (local mean times before
     /// the zones' standard ones, `+07:06:30`) or a local year outside
-    /// 0–9999 cannot be written that way, so such instants are written in UTC.
+    /// 0–9999 cannot be written that way, so such instants are written in UTC,
+    /// as are those past the years the zone database reads (the last hours of
+    /// 9999 and before -9999).
     pub(crate) fn rfc3339(&self, at: DateTime<Utc>, format: SecondsFormat) -> String {
         let fixed = self.offset(at).filter(|offset| offset % 60 == 0).and_then(FixedOffset::east_opt);
         match fixed.map(|offset| at.with_timezone(&offset)) {
@@ -165,6 +181,16 @@ mod tests {
     }
 
     #[test]
+    fn a_midnight_inside_a_change_begun_the_evening_before_moves_by_the_change() {
+        // Toronto, 1919-03-31: 23:30 → 00:30. The day starts at 01:00 (05:00Z), as
+        // the browser reads it, not at 00:30 (04:30Z): a documented limit.
+        let toronto = PanelZone::named("America/Toronto");
+        let day = NaiveDate::from_ymd_opt(1919, 3, 31).expect("date");
+        assert_eq!(toronto.midnight(day), at("1919-03-31T05:00:00Z"));
+        assert_eq!(toronto.date(at("1919-03-31T04:30:00Z")), day);
+    }
+
+    #[test]
     fn offsets_that_rfc_3339_cannot_write_are_written_in_utc() {
         let hcm = PanelZone::named("Asia/Ho_Chi_Minh");
         // Local mean time, +07:06:30: rounding the offset would move the instant 30 seconds.
@@ -176,6 +202,10 @@ mod tests {
         assert_eq!(hcm.rfc3339(at("9999-12-30T16:00:00Z"), SecondsFormat::Secs), "9999-12-30T23:00:00+07:00");
         // Past the instants the zone database reads (the last hours of 9999): UTC.
         assert_eq!(hcm.rfc3339(at("9999-12-31T16:00:00Z"), SecondsFormat::Secs), "9999-12-31T16:00:00Z");
+        // A local year before 0 (west of UTC), with an offset of whole minutes.
+        let west = PanelZone::named("Etc/GMT+5");
+        assert_eq!(west.rfc3339(at("0000-01-01T02:00:00Z"), SecondsFormat::Secs), "0000-01-01T02:00:00Z");
+        assert_eq!(west.rfc3339(at("0000-01-01T06:00:00Z"), SecondsFormat::Secs), "0000-01-01T01:00:00-05:00");
     }
 
     #[test]
@@ -194,5 +224,41 @@ mod tests {
     #[should_panic(expected = "is not an IANA time zone")]
     fn an_unknown_zone_stops_the_boot() {
         PanelZone::parse("Mars/Olympus");
+    }
+
+    #[test]
+    #[should_panic(expected = "is not an IANA time zone")]
+    fn the_unknown_zone_stops_the_boot() {
+        PanelZone::parse("Etc/Unknown");
+    }
+
+    #[test]
+    fn utc_is_a_zone() {
+        assert_eq!(PanelZone::named("UTC").name(), Some("UTC"));
+    }
+
+    #[test]
+    fn instants_before_1970_keep_their_fractions_and_offset() {
+        let hcm = PanelZone::named("Asia/Ho_Chi_Minh");
+        let wall = NaiveDateTime::parse_from_str("1969-12-31T12:00:00.500", "%Y-%m-%dT%H:%M:%S%.f").expect("wall");
+        assert_eq!(hcm.instant(wall), at("1969-12-31T04:00:00.500Z"));
+        assert_eq!(hcm.wall(at("1969-12-31T04:00:00.500Z")), wall);
+    }
+
+    #[test]
+    fn a_leap_second_keeps_the_offset() {
+        let hcm = PanelZone::named("Asia/Ho_Chi_Minh");
+        // As SQLite text gives it back: chrono holds it as 59 s and 1.x billion nanoseconds.
+        let leap = at("2016-12-31T23:59:60Z");
+        assert!(leap.timestamp_subsec_nanos() >= 1_000_000_000);
+        assert_eq!(hcm.rfc3339(leap, SecondsFormat::Secs), "2017-01-01T06:59:60+07:00");
+    }
+
+    #[test]
+    fn days_before_the_first_instant_are_the_first_instant() {
+        let hcm = PanelZone::named("Asia/Ho_Chi_Minh");
+        assert_eq!(hcm.days_before(DateTime::<Utc>::MIN_UTC, 1), DateTime::<Utc>::MIN_UTC);
+        assert_eq!(PanelZone(None).days_before(DateTime::<Utc>::MIN_UTC, 1), DateTime::<Utc>::MIN_UTC);
+        assert_eq!(hcm.days_before(at("2026-12-17T00:00:00Z"), i64::MAX), DateTime::<Utc>::MIN_UTC);
     }
 }

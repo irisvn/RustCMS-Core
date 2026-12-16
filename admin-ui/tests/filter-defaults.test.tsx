@@ -95,6 +95,9 @@ describe("the list", () => {
   const asked: string[] = [];
   // A table with an image column (some tests).
   let imageColumn = false;
+  // A select filter on the field of the ternary `published` (one test).
+  let sharedField = false;
+  const publishedSelect: FilterSchema = { type: "select", name: "published", label: "Published state", valueType: "bool", options: [{ value: true, label: "Yes" }, { value: false, label: "No" }] };
   const cover = { type: "image", name: "cover", label: "Cover", valueType: "uuid", sortable: false, searchable: false, size: 40 };
   const server = setupServer(
     http.get("*/admin/api/auth/me", () => HttpResponse.json({ user: { id: "1", name: "A", email: "a@b.c" }, guard: "admin", permissions: [], superAdmin: true })),
@@ -103,7 +106,11 @@ describe("the list", () => {
     http.get("*/admin/api/resources/posts/schema", () =>
       HttpResponse.json({
         ...schema,
-        table: { ...schema.table, columns: imageColumn ? [...schema.table.columns, cover] : schema.table.columns },
+        table: {
+          ...schema.table,
+          columns: imageColumn ? [...schema.table.columns, cover] : schema.table.columns,
+          filters: sharedField ? [...schema.table.filters, publishedSelect] : schema.table.filters,
+        },
         operation: "view",
       })),
     http.get("*/admin/api/resources/posts/records", ({ request }) => {
@@ -201,6 +208,18 @@ describe("the list", () => {
     await waitFor(() => expect(router.state.location.search).toMatchObject(thisYear));
     // Only the default range is active: the malformed key is not sent, so not counted.
     await waitFor(() => expect(screen.getByRole("button", { name: /^Filters/ }).textContent).toBe("Filters1"));
+  });
+
+  it("two filters on one field count by the parameters each writes", async () => {
+    sharedField = true;
+    try {
+      mount("?filter[published][eq]=true");
+      await screen.findByLabelText("Published state");
+      // The ternary writes `eq`, the select `in`: one filter is active.
+      await waitFor(() => expect(screen.getByRole("button", { name: /^Filters/ }).textContent).toBe("Filters1"));
+    } finally {
+      sharedField = false;
+    }
   });
 
   it("a table with an image column holds at most 25 rows a page", async () => {
