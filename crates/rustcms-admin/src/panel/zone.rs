@@ -114,8 +114,11 @@ impl PanelZone {
     /// negative `days`, last) instant `chrono` holds past its range.
     pub(crate) fn days_before(&self, at: DateTime<Utc>, days: i64) -> DateTime<Utc> {
         let bound = if days < 0 { DateTime::<Utc>::MAX_UTC } else { DateTime::<Utc>::MIN_UTC };
+        // From a leap second, from the second before: chrono would carry it past midnight.
+        let wall = self.wall(at);
+        let wall = wall.with_nanosecond(wall.nanosecond().min(999_999_999)).unwrap_or(wall);
         Duration::try_days(days)
-            .and_then(|days| self.wall(at).checked_sub_signed(days))
+            .and_then(|days| wall.checked_sub_signed(days))
             .map_or(bound, |wall| self.instant(wall))
     }
 
@@ -263,7 +266,11 @@ mod tests {
         assert!(leap.timestamp_subsec_nanos() >= 1_000_000_000);
         assert_eq!(hcm.rfc3339(leap, SecondsFormat::Secs), "2017-01-01T06:59:60+07:00");
         assert_eq!(hcm.wall(leap).format("%H:%M:%S").to_string(), "06:59:60");
-        assert_eq!(hcm.days_before(leap, 0), leap);
+        assert_eq!(hcm.days_before(leap, 0), at("2016-12-31T23:59:59.999999999Z"));
+        // A leap second at the zone's midnight: a day before is the day before.
+        let late = DateTime::from_timestamp(at("2016-12-31T16:59:59Z").timestamp(), 1_250_000_000).expect("leap");
+        assert_eq!(hcm.wall(late).format("%F %T%.3f").to_string(), "2016-12-31 23:59:60.250");
+        assert_eq!(hcm.date(hcm.days_before(late, 1)).to_string(), "2016-12-30");
     }
 
     #[test]
