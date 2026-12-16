@@ -89,12 +89,67 @@ export const SHOTS = [
   { id: 'admin/resources-posts-list', site: 'local', path: '/r/posts' },
   { id: 'admin/resources-record-page', site: 'local', path: '/r/posts/records/2', fullPage: true },
   // admin/tables.md
+  // The bare link: the list opens on its default filter (this year's posts), quick ranges below it.
   {
     id: 'admin/tables-posts-filters',
     site: 'local',
-    path: '/r/posts?filter[published][eq]=true',
+    path: '/r/posts',
     actions: async (page) => {
+      await page.getByRole('button', { name: 'Last 7 days' }).waitFor()
       await page.getByRole('main').getByRole('row').nth(1).waitFor()
+    },
+  },
+  // Covers drawn for the shot on the newest posts (gradients, uploaded as a user would), removed after.
+  {
+    id: 'admin/tables-image-column',
+    site: 'local',
+    path: '/r/posts?filters=none',
+    actions: async (page) => {
+      const keys = await page.evaluate(async () =>
+        (await (await fetch('/admin/api/resources/posts/records?sort=-published_at&per_page=5')).json()).data.map((r) => r.key),
+      )
+      const colors = [['#0ea5e9', '#6366f1'], ['#f59e0b', '#ef4444'], ['#10b981', '#0ea5e9'], ['#a855f7', '#ec4899'], ['#64748b', '#0f172a']]
+      for (const [i, key] of keys.entries()) {
+        const png = await page.evaluate(([a, b]) => {
+          const canvas = document.createElement('canvas')
+          canvas.width = 320
+          canvas.height = 320
+          const g = canvas.getContext('2d')
+          const fill = g.createLinearGradient(0, 0, 320, 320)
+          fill.addColorStop(0, a)
+          fill.addColorStop(1, b)
+          g.fillStyle = fill
+          g.fillRect(0, 0, 320, 320)
+          g.fillStyle = 'rgba(255,255,255,0.35)'
+          g.beginPath()
+          g.arc(220, 110, 60, 0, Math.PI * 2)
+          g.fill()
+          return canvas.toDataURL('image/png').split(',')[1]
+        }, colors[i])
+        await page.goto(`${page.url().split('/r/')[0]}/r/posts/records/${key}/edit`)
+        await page.locator('input[type=file]').first().setInputFiles({ name: `guide-cover-${i + 1}.png`, mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+        await page.getByRole('img', { name: `guide-cover-${i + 1}.png` }).waitFor()
+        await page.getByRole('button', { name: 'Save changes' }).click()
+        await page.waitForURL((url) => !url.pathname.endsWith('/edit'))
+      }
+      await page.goto(`${page.url().split('/r/')[0]}/r/posts?filters=none`)
+      await page.getByRole('main').getByRole('row').nth(5).locator('img').first().waitFor()
+      await page.waitForFunction(() => [...document.querySelectorAll('main img')].every((i) => i.complete))
+    },
+    after: async (page) => {
+      await page.evaluate(async () => {
+        const { csrfToken } = await (await fetch('/admin/api/auth/csrf')).json()
+        const headers = { 'X-CSRF-Token': csrfToken, 'Content-Type': 'application/json' }
+        const posts = (await (await fetch('/admin/api/resources/posts/records?sort=-published_at&per_page=5')).json()).data
+        for (const post of posts) {
+          await fetch(`/admin/api/resources/posts/records/${post.key}`, { method: 'PATCH', headers, body: JSON.stringify({ cover: null }) })
+        }
+        const media = (await (await fetch('/admin/api/resources/media/records?search=guide-cover-')).json()).data
+        for (const item of media) {
+          await fetch(`/admin/api/resources/media/records/${item.key}`, { method: 'DELETE', headers })
+          await fetch(`/admin/api/resources/media/records/${item.key}/force`, { method: 'DELETE', headers })
+        }
+      })
     },
   },
   // admin/actions.md
