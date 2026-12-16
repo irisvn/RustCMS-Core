@@ -87,6 +87,12 @@ describe("image column", () => {
     expect(images.map((i) => i.getAttribute("src"))).toEqual([`${API}/media/${ids[0]}/file`]);
   });
 
+  it("takes UUIDs written as 32 digits", () => {
+    const simple = ids[0]!.replaceAll("-", "");
+    render(<Providers><Cell column={column({})} record={record(simple)} /></Providers>);
+    expect(document.querySelector("img")!.getAttribute("src")).toBe(`${API}/media/${simple}/file`);
+  });
+
   it("rows of the previous query open no viewer", () => {
     render(<Providers><Cell column={column({})} record={record(ids[0])} stale /></Providers>);
     expect(document.querySelector("img")).not.toBeNull();

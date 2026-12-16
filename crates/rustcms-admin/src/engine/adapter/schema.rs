@@ -748,7 +748,13 @@ impl<R: Resource> ResourceAdapter<R> {
                         (FilterType::DateRange, Some(ranges)) => {
                             ranges.iter().map(|r| date_range(ctx, R::SLUG, r)).collect()
                         }
-                        (FilterType::DateRange, None) => {
+                        // The standard quick ranges, on dates and date-times only.
+                        (FilterType::DateRange, None)
+                            if matches!(
+                                self.column(&f.name).kind,
+                                FieldKind::Date | FieldKind::LocalDateTime | FieldKind::Instant
+                            ) =>
+                        {
                             DateRange::standard_presets().iter().map(|r| date_range(ctx, R::SLUG, r)).collect()
                         }
                         _ => Vec::new(),

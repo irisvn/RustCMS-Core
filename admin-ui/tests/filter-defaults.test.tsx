@@ -190,6 +190,12 @@ describe("the list", () => {
     expect(screen.getByLabelText("Day from")).toHaveValue("");
   });
 
+  it("a search erased next to a key the API is not sent keeps the list unfiltered", async () => {
+    mount("?search=Post&filter[old]=x");
+    await userEvent.clear(await screen.findByLabelText("Search"));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ filters: "none" }));
+  });
+
   it("a table with an image column holds at most 25 rows a page", async () => {
     imageColumn = true;
     try {

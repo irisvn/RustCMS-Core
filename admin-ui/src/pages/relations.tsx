@@ -116,7 +116,7 @@ function HasManySection({ parent, record, relation }: SectionProps) {
                 )}
                 {(records.data?.data ?? []).map((row) => (
                   <TableRow key={row.key}>
-                    {columns.map((c) => <TableCell key={c.name} className={columnClass(c)}><Cell column={c} record={row} /></TableCell>)}
+                    {columns.map((c) => <TableCell key={c.name} className={columnClass(c)}><Cell column={c} record={row} stale={records.isPlaceholderData} /></TableCell>)}
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1">
                         {!paused && !row.trashed && schema.data && !compatibility(schema.data).readOnly && (
@@ -284,7 +284,7 @@ function ManySection({ parent, record, relation }: SectionProps) {
                         />
                       </TableCell>
                     )}
-                    {columns.map((c) => <TableCell key={c.name} className={columnClass(c)}><Cell column={c} record={row} /></TableCell>)}
+                    {columns.map((c) => <TableCell key={c.name} className={columnClass(c)}><Cell column={c} record={row} stale={records.isPlaceholderData} /></TableCell>)}
                     {pivot.map((p) => <TableCell key={`pivot-${p.name}`}>{pivotText(records.data?.pivot?.[row.key]?.[p.name])}</TableCell>)}
                     <TableCell className="whitespace-nowrap text-right">
                       {relation.pivotForm && (

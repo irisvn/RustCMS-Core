@@ -132,6 +132,11 @@ impl Rows {
         for input in row_inputs(&spec.components) {
             let input_name = input.name.as_str();
             assert!(names.insert(input_name), "{here}: input `{input_name}` appears twice in a row");
+            // The panel keeps a row's own data under `~` keys (the stored instants its text cannot give back).
+            assert!(
+                !input_name.starts_with('~'),
+                "{here}: input `{input_name}`: a row's input names do not start with `~`"
+            );
             assert!(!input.clear_when_hidden, "{here}: `clear_when_hidden` does not apply inside rows");
             assert!(
                 input.preview || input.kind == InputType::FileUpload,

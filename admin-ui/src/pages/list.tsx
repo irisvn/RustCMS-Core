@@ -27,7 +27,8 @@ export type ListSearch = Record<string, string>;
 /** Search parameter of a list whose filters the user cleared: defaults are not applied again (vocabulary 29). */
 export const NO_FILTERS = { filters: "none" } as const;
 
-const isFilterKey = (key: string) => key.startsWith("filter[");
+/** A filter parameter the API is sent (`filter[field][op]`). */
+const isFilterKey = (key: string) => /^filter\[[^\]]+\]\[[a-z]+\]$/.test(key);
 
 /**
  * Rows of a page of a table with an image column, at most: each image loads
@@ -47,7 +48,7 @@ export function listQuery(search: ListSearch): URLSearchParams {
   for (const key of Object.keys(search).sort()) {
     const value = search[key];
     if (!value) continue;
-    if (["page", "per_page", "sort", "search", "trashed"].includes(key) || /^filter\[[^\]]+\]\[[a-z]+\]$/.test(key)) {
+    if (["page", "per_page", "sort", "search", "trashed"].includes(key) || isFilterKey(key)) {
       params.set(key, value);
     }
   }

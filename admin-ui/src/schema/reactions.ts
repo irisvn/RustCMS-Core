@@ -5,7 +5,7 @@ import type { FormPatch, InputSchema, JsonValue } from "@/api/types";
 import { isResourceSecret } from "./secrets";
 import { type FormValue, type FormValues, fromFormValue, inputsOf, toFormValue } from "./form";
 import { type RelationRow, type RelationState, createView, newRef, parseState, rowWire } from "./relation-rows";
-import { type Row, parseRows, rowOf } from "./repeater";
+import { type Row, keepInstant, parseRows, rowOf } from "./repeater";
 
 /**
  * A relationship repeater's stored rows as its widget read them, before any
@@ -151,6 +151,7 @@ export function applyPatches(inputs: InputSchema[], values: FormValues, patches:
           const rowInput = byInput.get(name);
           if (!rowInput) continue;
           next[name] = toFormValue(rowInput, wire);
+          keepInstant(next, rowInput, wire);
           if (row.key) changed.add(name);
         }
         const updated = { ...row, values: next, changed: [...changed] };

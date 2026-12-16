@@ -133,8 +133,8 @@ export function safeHref(href: string): boolean {
 /** The panel URL of a media item's file. */
 export const mediaUrl = (apiPath: string, id: string) => `${apiPath}/media/${encodeURIComponent(id)}/file`;
 
-/** Whether `id` is a media id (a UUID): only those make a media file URL. */
-export const isMediaId = (id: unknown): id is string => typeof id === "string" && UUID.test(id);
+/** Whether `id` is a media id (a UUID, hyphenated or as 32 digits): only those make a media file URL. */
+export const isMediaId = (id: unknown): id is string => typeof id === "string" && (UUID.test(id) || /^[0-9a-f]{32}$/i.test(id));
 
 /** The media id behind one of the panel's media URLs, or null. */
 export function mediaIdOf(apiPath: string, src: unknown): string | null {

@@ -73,10 +73,13 @@ export function wallToInstant(wall: string, zone: string | undefined = panelZone
   const read = [asUtc.getUTCFullYear(), asUtc.getUTCMonth() + 1, asUtc.getUTCDate(), asUtc.getUTCHours(), asUtc.getUTCMinutes(), asUtc.getUTCSeconds()];
   if (Number.isNaN(asUtc.getTime()) || read.some((n, i) => n !== parts[i])) return null;
   if (!zone) {
-    // Set as a whole: a day built in another year first could fall in that year's change of the clocks.
-    const local = new Date(0);
-    local.setFullYear(y, mo - 1, d);
-    local.setHours(h, mi, s, 0);
+    // Built in one step, in its own year (a day built in another year, or a
+    // time set on another day, could fall in a change of the clocks there).
+    // `Date` reads years 0-99 as 1900-1999: those are built 400 years later
+    // (the calendar repeats, and no zone changed its clocks then) and moved back.
+    if (y >= 100) return new Date(y, mo - 1, d, h, mi, s);
+    const local = new Date(y + 400, mo - 1, d, h, mi, s);
+    local.setFullYear(local.getFullYear() - 400);
     return local;
   }
   const target = asUtc.getTime();
