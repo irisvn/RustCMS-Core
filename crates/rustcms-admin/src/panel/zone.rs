@@ -57,7 +57,11 @@ impl PanelZone {
     /// The clock time of `at` in the zone (UTC without one).
     pub(crate) fn wall(&self, at: DateTime<Utc>) -> NaiveDateTime {
         let utc = at.naive_utc();
-        self.offset(at).map_or(utc, |offset| utc + Duration::seconds(i64::from(offset)))
+        let Some(offset) = self.offset(at) else { return utc };
+        // Adding to a leap second drops it: add to the second before, then put it back.
+        let nanos = at.timestamp_subsec_nanos();
+        let wall = utc.with_nanosecond(nanos.min(999_999_999)).unwrap_or(utc) + Duration::seconds(i64::from(offset));
+        if nanos > 999_999_999 { wall.with_nanosecond(nanos).unwrap_or(wall) } else { wall }
     }
 
     /// The clock time of `at` for values without a zone: [`Self::wall`],
@@ -77,6 +81,11 @@ impl PanelZone {
     /// forward by the change, a time they repeat is its first occurrence
     /// (`jiff`'s compatible disambiguation, as the panel's browser side).
     pub(crate) fn instant(&self, wall: NaiveDateTime) -> DateTime<Utc> {
+        // A leap second: the instant of the second before, then put it back.
+        if wall.nanosecond() > 999_999_999 {
+            let before = self.instant(wall.with_nanosecond(999_999_999).unwrap_or(wall));
+            return before.with_nanosecond(wall.nanosecond()).unwrap_or(before);
+        }
         let zoned = self.0.as_ref().and_then(|tz| {
             let civil = jiff::civil::DateTime::new(
                 i16::try_from(wall.year()).ok()?,
@@ -101,12 +110,13 @@ impl PanelZone {
     }
 
     /// The instant `days` calendar days before `at` on the zone's clock (a
-    /// day is not always 24 hours in a time zone); the first instant `chrono`
-    /// holds if that is before it.
+    /// day is not always 24 hours in a time zone); the first (or, for
+    /// negative `days`, last) instant `chrono` holds past its range.
     pub(crate) fn days_before(&self, at: DateTime<Utc>, days: i64) -> DateTime<Utc> {
+        let bound = if days < 0 { DateTime::<Utc>::MAX_UTC } else { DateTime::<Utc>::MIN_UTC };
         Duration::try_days(days)
             .and_then(|days| self.wall(at).checked_sub_signed(days))
-            .map_or(DateTime::<Utc>::MIN_UTC, |wall| self.instant(wall))
+            .map_or(bound, |wall| self.instant(wall))
     }
 
     /// `at` in RFC 3339 with the zone's offset (`Z` without one), read back
@@ -252,6 +262,8 @@ mod tests {
         let leap = at("2016-12-31T23:59:60Z");
         assert!(leap.timestamp_subsec_nanos() >= 1_000_000_000);
         assert_eq!(hcm.rfc3339(leap, SecondsFormat::Secs), "2017-01-01T06:59:60+07:00");
+        assert_eq!(hcm.wall(leap).format("%H:%M:%S").to_string(), "06:59:60");
+        assert_eq!(hcm.days_before(leap, 0), leap);
     }
 
     #[test]
@@ -260,5 +272,8 @@ mod tests {
         assert_eq!(hcm.days_before(DateTime::<Utc>::MIN_UTC, 1), DateTime::<Utc>::MIN_UTC);
         assert_eq!(PanelZone(None).days_before(DateTime::<Utc>::MIN_UTC, 1), DateTime::<Utc>::MIN_UTC);
         assert_eq!(hcm.days_before(at("2026-12-17T00:00:00Z"), i64::MAX), DateTime::<Utc>::MIN_UTC);
+        // Days after (negative) past the last instant: the last instant.
+        assert_eq!(PanelZone(None).days_before(DateTime::<Utc>::MAX_UTC, -1), DateTime::<Utc>::MAX_UTC);
+        assert_eq!(hcm.days_before(at("2026-12-17T00:00:00Z"), i64::MIN), DateTime::<Utc>::MAX_UTC);
     }
 }

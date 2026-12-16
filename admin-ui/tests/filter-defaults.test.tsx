@@ -10,7 +10,7 @@ import { createAppRouter } from "@/app/router";
 import { createSession } from "@/app/session";
 import { addDays, resolveRange } from "@/lib/date-range";
 import { setTimeZone, todayIn } from "@/lib/zone";
-import { defaultParams, rangeParams } from "@/renderers/table";
+import { defaultParams, filterKeys, rangeParams } from "@/renderers/table";
 import posts from "../../fixtures/contract/posts.schema.json";
 
 describe("date ranges", () => {
@@ -76,6 +76,18 @@ describe("date ranges", () => {
       "filter[done][eq]": "false",
       "filter[day][gte]": "2026-01-01",
     });
+  });
+});
+
+describe("filter parameters", () => {
+  it("are the ones each control writes and reads", () => {
+    const range = (valueType: string): FilterSchema => ({ type: "date_range", name: "at", label: "At", valueType });
+    expect(filterKeys(range("date"))).toEqual(["filter[at][gte]", "filter[at][lte]"]);
+    // Timed columns end before the next day (`lt`); an `lte` in the address is no control's.
+    expect(filterKeys(range("instant"))).toEqual(["filter[at][gte]", "filter[at][lt]"]);
+    expect(filterKeys(range("local_datetime"))).toEqual(["filter[at][gte]", "filter[at][lt]"]);
+    expect(filterKeys({ type: "select", name: "s", label: "S", valueType: "string" })).toEqual(["filter[s][in]"]);
+    expect(filterKeys({ type: "ternary", name: "t", label: "T", valueType: "bool" })).toEqual(["filter[t][eq]"]);
   });
 });
 
