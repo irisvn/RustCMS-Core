@@ -45,7 +45,9 @@ review; reviewers use it as their dimensions.
 - i64/decimal as strings; JSON numbers beyond ±2^53 or non-finite never written back.
 - `null` vs `""` vs omitted follow nullability and declared defaults; untouched
   defaults go out exactly as declared; JSON defaults left to the database.
-- Instants edited in UTC; date-range "until" is `lt` next day start.
+- Instants edited in the panel's time zone (ADR 0049), UTC without one; untouched
+  instants go back as stored (top-level fields unsent, repeater rows keep theirs);
+  date-range "until" is `lt` the next day's start (the zone's midnight).
 - Count characters as code points, like Rust `chars()`.
 - Rich text stays bounded (`MAX_BYTES`, nodes, depth, images, embeds, table
   size), saved in the lowest format version it needs (version 1 still read);

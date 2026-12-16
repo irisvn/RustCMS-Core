@@ -2,7 +2,7 @@
 import { Check, ImageOff, X } from "lucide-react";
 import { useState } from "react";
 import { usePanelConfig } from "@/api/context";
-import { mediaUrl } from "@/lib/rich-text";
+import { isMediaId, mediaUrl } from "@/lib/rich-text";
 import { useMediaViewer } from "./media";
 import { type ColumnSchema, type DateRangeSchema, type Envelope, type FilterSchema, type JsonValue, NONE_OPTION } from "@/api/types";
 import { Badge, badgeColor } from "@/components/ui/badge";
@@ -35,7 +35,11 @@ function countOf(column: ColumnSchema, record: Envelope): number | undefined {
   return value === null ? 0 : undefined;
 }
 
-export function Cell({ column, record }: { column: ColumnSchema; record: Envelope }) {
+/**
+ * A cell of a list. `stale`: a row of the previous query, kept on screen while
+ * the next loads (not actionable: its images open no viewer).
+ */
+export function Cell({ column, record, stale = false }: { column: ColumnSchema; record: Envelope; stale?: boolean }) {
   useT();
   if (column.count || column.counts) {
     const count = countOf(column, record);
@@ -47,16 +51,16 @@ export function Cell({ column, record }: { column: ColumnSchema; record: Envelop
     return (
       <ScriptView kind="cell" name={column.cell} data={value ?? null} record={record.data} props={column.props}
         place={{ kind: "cell", resource: "", field: column.name }}
-        fallback={<DefaultCell column={column} record={record} value={value} />} />
+        fallback={<DefaultCell column={column} record={record} value={value} stale={stale} />} />
     );
   }
-  return <DefaultCell column={column} record={record} value={value} />;
+  return <DefaultCell column={column} record={record} value={value} stale={stale} />;
 }
 
 /** A value of a cell: its option's label, else the value itself. */
 const shown = (column: ColumnSchema, value: JsonValue) => optionLabel(column.options, value) ?? display(column.valueType, value);
 
-function DefaultCell({ column, record, value }: { column: ColumnSchema; record: Envelope; value: JsonValue | undefined }) {
+function DefaultCell({ column, record, value, stale }: { column: ColumnSchema; record: Envelope; value: JsonValue | undefined; stale: boolean }) {
   if (column.relationship) {
     const label = record.labels?.[column.name];
     return <span>{label ?? (value === null || value === undefined ? "" : `#${String(value)}`)}</span>;
@@ -81,7 +85,7 @@ function DefaultCell({ column, record, value }: { column: ColumnSchema; record: 
     case "date":
       return <span className="whitespace-nowrap"><DateValue column={column} value={value} /></span>;
     case "image":
-      return <ImageCell column={column} value={value} />;
+      return <ImageCell column={column} value={value} stale={stale} />;
     default:
       // "text" and unknown (newer) column types; a list with labels as its labels.
       if (value === null || value === undefined) return <span className="line-clamp-2" />;
@@ -118,15 +122,16 @@ function DateValue({ column, value }: { column: ColumnSchema; value: unknown }) 
  * deleted) is a gray box, with no other request. Clicking an image opens the
  * viewer over the cell's images.
  */
-function ImageCell({ column, value }: { column: ColumnSchema; value: JsonValue | undefined }) {
+function ImageCell({ column, value, stale }: { column: ColumnSchema; value: JsonValue | undefined; stale: boolean }) {
   const t = useT();
   const { apiPath } = usePanelConfig();
-  const ids = (Array.isArray(value) ? value : value ? [value] : []).filter((id): id is string => typeof id === "string");
+  // Only media ids make a file URL (a malformed stored value is no path of its own).
+  const ids = (Array.isArray(value) ? value : value ? [value] : []).filter((id): id is string => isMediaId(id));
   const shown = ids.slice(0, Array.isArray(value) ? Math.max(1, column.limit ?? 3) : 1);
   // The viewer goes through the images shown (those behind `+n` are not
   // loaded, so a file among them that is not an image would be a broken
   // slide), unless the field's upload has `preview(false)`.
-  const viewer = useMediaViewer(shown, {}, column.preview !== false);
+  const viewer = useMediaViewer(shown, {}, column.preview !== false && !stale);
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   if (shown.length === 0) return null;
   const size = { width: column.size ?? 40, height: column.size ?? 40 };

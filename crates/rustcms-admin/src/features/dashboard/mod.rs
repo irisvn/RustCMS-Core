@@ -593,8 +593,10 @@ async fn data(
             Counted::TooMany => WidgetData::TooMany,
         },
         Kind::Stat { compare: Some((days, date)) } => {
-            let period = chrono::Duration::days(*days);
-            let ranges = [(now - period, now), (now - period - period, now - period)];
+            // Calendar days of the panel's zone: across a change of the clocks,
+            // "a day ago" is the same time yesterday, not 24 hours ago.
+            let (one, two) = (zone.days_before(now, *days), zone.days_before(now, 2 * *days));
+            let ranges = [(one, now), (two, one)];
             match resource.counted(&ctx, &widget.query(None), Some(date), &ranges, zone.0).await? {
                 Counted::Counts { ranges, .. } => {
                     WidgetData::Stat { value: ranges[0].to_string(), previous: Some(ranges[1].to_string()) }

@@ -61,10 +61,28 @@ impl PanelZone {
         self.instant(date.and_time(chrono::NaiveTime::MIN))
     }
 
-    /// `at` in RFC 3339 with the zone's offset (`Z` without one).
+    /// The instant `days` calendar days before `at` on the zone's clock (a
+    /// day is not always 24 hours in a time zone).
+    pub(crate) fn days_before(self, at: DateTime<Utc>, days: i64) -> DateTime<Utc> {
+        self.instant(self.wall(at) - Duration::days(days))
+    }
+
+    /// `at` in RFC 3339 with the zone's offset (`Z` without one), read back
+    /// as the same instant: an offset with seconds (local mean times before
+    /// the zones' standard ones, `+07:06:30`) or a local year outside
+    /// 0–9999 cannot be written that way, so such instants are written in UTC.
     pub(crate) fn rfc3339(self, at: DateTime<Utc>, format: SecondsFormat) -> String {
+        use chrono::Datelike;
         match self.0 {
-            Some(tz) => at.with_timezone(&tz).to_rfc3339_opts(format, false),
+            Some(tz) => {
+                let local = at.with_timezone(&tz);
+                let exact = local.offset().fix().local_minus_utc() % 60 == 0;
+                if exact && (0..=9999).contains(&local.year()) {
+                    local.to_rfc3339_opts(format, false)
+                } else {
+                    at.to_rfc3339_opts(format, true)
+                }
+            }
             None => at.to_rfc3339_opts(format, true),
         }
     }
@@ -124,6 +142,28 @@ mod tests {
         // Any other instant is its clock time.
         let later = start + Duration::minutes(30);
         assert_eq!(cairo.clock(later), cairo.wall(later));
+    }
+
+    #[test]
+    fn offsets_that_rfc_3339_cannot_write_are_written_in_utc() {
+        let hcm = PanelZone(Some(PanelZone::parse("Asia/Ho_Chi_Minh")));
+        // Local mean time, +07:06:30: rounding the offset would move the instant 30 seconds.
+        let old = at("1900-01-01T00:00:00Z");
+        assert_eq!(hcm.rfc3339(old, SecondsFormat::Secs), "1900-01-01T00:00:00Z");
+        // The local year would be 10000.
+        let last = at("9999-12-31T20:00:00Z");
+        assert_eq!(hcm.rfc3339(last, SecondsFormat::Secs), "9999-12-31T20:00:00Z");
+        assert_eq!(hcm.rfc3339(at("9999-12-31T16:00:00Z"), SecondsFormat::Secs), "9999-12-31T23:00:00+07:00");
+    }
+
+    #[test]
+    fn days_before_are_calendar_days_of_the_zone() {
+        let ny = PanelZone(Some(PanelZone::parse("America/New_York")));
+        // 23:30 on the day the clocks go back: a day before is 23:30 the day before, 25 hours earlier.
+        let now = at("2026-11-02T04:30:00Z");
+        assert_eq!(ny.days_before(now, 1), at("2026-11-01T03:30:00Z"));
+        // Without a zone, 24 hours.
+        assert_eq!(PanelZone(None).days_before(now, 1), at("2026-11-01T04:30:00Z"));
     }
 
     #[test]

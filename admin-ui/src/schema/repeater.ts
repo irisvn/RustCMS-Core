@@ -17,9 +17,42 @@ export type Row = FormValues;
  * stored row's missing ones hold none.
  */
 export function rowOf(repeater: RepeaterSchema, wire: Record<string, unknown>, stored = false): Row {
-  return Object.fromEntries(
-    inputsOf(repeater.components).map((i) => [i.name, toFormValue(i, stored && wire[i.name] === undefined && i.type === "repeater" ? null : wire[i.name])]),
+  const inputs = inputsOf(repeater.components);
+  const row: Row = Object.fromEntries(
+    inputs.map((i) => [i.name, toFormValue(i, stored && wire[i.name] === undefined && i.type === "repeater" ? null : wire[i.name])]),
   );
+  if (stored) {
+    // Instants whose text reads back as another value (the second run of an
+    // hour the clocks repeat, fractions of a second): kept as stored, and sent
+    // back unchanged while their text is.
+    const kept: Record<string, string> = {};
+    for (const i of inputs) {
+      const value = wire[i.name];
+      if (i.valueType !== "instant" || typeof value !== "string") continue;
+      if (fromFormValue(i, row[i.name]!) !== value) kept[i.name] = value;
+    }
+    if (Object.keys(kept).length > 0) row[STORED_INSTANTS] = JSON.stringify(kept);
+  }
+  return row;
+}
+
+/**
+ * Key of a row holding its stored instants (JSON, by input name) that its
+ * text cannot give back; never an input name.
+ */
+export const STORED_INSTANTS = "~instants";
+
+/** The stored instant of `name` in `row`, when its text is still the one it was shown as. */
+function storedInstant(input: InputSchema, row: Row, form: FormValue): string | undefined {
+  const kept = row[STORED_INSTANTS];
+  if (typeof kept !== "string") return undefined;
+  let stored: unknown;
+  try {
+    stored = (JSON.parse(kept) as Record<string, unknown>)[input.name];
+  } catch {
+    return undefined;
+  }
+  return typeof stored === "string" && toFormValue(input, stored) === form ? stored : undefined;
 }
 
 /** The form value of a repeater holding `wire` rows (undefined: a new record's empty rows). */
@@ -53,7 +86,7 @@ export function wireRows(input: InputSchema, value: FormValue): JsonValue {
     for (const i of inputs) {
       const form = row[i.name];
       if (form === undefined) continue;
-      const wire = fromFormValue(i, form) as JsonValue | undefined;
+      const wire = (storedInstant(i, row, form) ?? fromFormValue(i, form)) as JsonValue | undefined;
       if (wire === null || wire === undefined || wire === "") continue;
       out[i.name] = wire;
     }

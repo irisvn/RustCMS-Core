@@ -5,7 +5,7 @@ import { dateOf, dayStart, nextDay } from "@/renderers/table";
 import { formatDateTime, formatWireDate, setLocale } from "@/i18n";
 import { readConfig } from "@/lib/config";
 import type { InputSchema } from "@/api/types";
-import { defaultValues } from "@/schema/form";
+import { STORED_INSTANTS, parseRows, repeaterFormValue, rowOf, wireRows } from "@/schema/repeater";
 
 const iso = (d: Date | null) => d?.toISOString();
 
@@ -74,24 +74,61 @@ describe("panel time zone", () => {
     expect(toText("instant", "2026-12-13T02:00:07Z")).toBe("2026-12-13T09:00:07");
     expect(fromText("instant", "2026-12-13T09:00")).toBe("2026-12-13T02:00:00Z");
     expect(fromText("instant", "2026-12-13T09:00:07")).toBe("2026-12-13T02:00:07Z");
-    // The second 01:30 of a night the clocks go back reads back as itself while untouched.
+    // Typed text in the hour the clocks repeat is its first run.
     setTimeZone("America/New_York");
     expect(toText("instant", "2026-11-01T06:30:00Z")).toBe("2026-11-01T01:30");
-    expect(fromText("instant", "2026-11-01T01:30")).toBe("2026-11-01T06:30:00Z");
-    expect(toText("instant", "2026-11-01T05:30:00Z")).toBe("2026-11-01T01:30");
     expect(fromText("instant", "2026-11-01T01:30")).toBe("2026-11-01T05:30:00Z");
     // Local date-times have no zone.
     expect(fromText("local_datetime", "2026-12-13T09:00")).toBe("2026-12-13T09:00:00");
   });
 
-  it("remembers instants of the record a form shows only", () => {
+  it("sends untouched instants of repeater rows back as stored", () => {
     setTimeZone("America/New_York");
-    const input = { name: "at", label: "At", type: "date_time_picker", valueType: "instant", nullable: true, disabled: false, rules: [], columnSpan: 1 } as unknown as InputSchema;
-    // Record A, shown in the second run of 01:30, then record B's form.
-    expect(defaultValues([input], { at: "2026-11-01T06:30:00Z" })).toEqual({ at: "2026-11-01T01:30" });
-    defaultValues([input], { at: null });
-    // Typed in B: the first run, as documented.
-    expect(fromText("instant", "2026-11-01T01:30")).toBe("2026-11-01T05:30:00Z");
+    const at = { name: "at", label: "At", type: "date_time_picker", valueType: "instant", nullable: true, disabled: false, rules: [], columnSpan: 1 };
+    const note = { ...at, name: "note", type: "text_input", valueType: "string" };
+    const input = {
+      name: "rows", label: "Rows", type: "repeater", valueType: "json", nullable: true, disabled: false, rules: [], columnSpan: 1,
+      repeater: { components: [at, note] },
+    } as unknown as InputSchema;
+    // Both runs of 01:30, and a fraction of a second the input does not show.
+    const stored = [
+      { at: "2026-11-01T05:30:00Z" },
+      { at: "2026-11-01T06:30:00Z" },
+      { at: "2026-12-13T02:00:00.123456Z" },
+    ];
+    const form = repeaterFormValue(input, stored) as string;
+    const rows = parseRows(form)!;
+    expect(rows.map((r) => r.at)).toEqual(["2026-11-01T01:30", "2026-11-01T01:30", "2026-12-12T21:00"]);
+    // Another cell edited: the instants go back unchanged, in any order of rows.
+    rows[0]!.note = "edited";
+    expect(wireRows(input, JSON.stringify(rows))).toEqual([{ at: "2026-11-01T05:30:00Z", note: "edited" }, ...stored.slice(1)]);
+    expect(wireRows(input, JSON.stringify([...rows].reverse()))).toEqual([...stored.slice(1)].reverse().concat({ at: "2026-11-01T05:30:00Z", note: "edited" } as never));
+    // Text typed again is read as written: the first run.
+    rows[1]!.at = "2026-11-01T01:45";
+    rows[1]!.at = "2026-11-01T01:30";
+    expect((wireRows(input, JSON.stringify(rows)) as { at: string }[])[1]!.at).toBe("2026-11-01T06:30:00Z");
+    rows[1]!.at = "2026-11-01T01:31";
+    expect((wireRows(input, JSON.stringify(rows)) as { at: string }[])[1]!.at).toBe("2026-11-01T05:31:00Z");
+    // A new row keeps nothing.
+    expect(rowOf(input.repeater!, {})).not.toHaveProperty(STORED_INSTANTS);
+  });
+
+  it("reads browser-local text on days the clocks changed in other years", () => {
+    // Without a zone, the browser's: 8 October was a skipped midnight in Sao Paulo in 2000, not in 2026.
+    const tz = process.env.TZ;
+    process.env.TZ = "America/Sao_Paulo";
+    try {
+      expect(iso(wallToInstant("2026-10-08T00:00", undefined))).toBe(new Date(2026, 9, 8, 0, 0).toISOString());
+      expect(iso(wallToInstant("2026-10-08T00:00", undefined))).toBe("2026-10-08T03:00:00.000Z");
+      expect(iso(wallToInstant("0050-03-01T00:00", undefined))?.startsWith("0050-03-01")).toBe(true);
+    } finally {
+      process.env.TZ = tz;
+    }
+  });
+
+  it("knows year 0 and before", () => {
+    expect(instantToWall(new Date("0000-06-15T12:00:00Z"), "UTC")).toBe("0000-06-15T12:00:00");
+    expect(iso(wallToInstant("0000-01-01T00:00", "UTC"))).toBe("0000-01-01T00:00:00.000Z");
   });
 
   it("writes years past 9999 as digits", () => {

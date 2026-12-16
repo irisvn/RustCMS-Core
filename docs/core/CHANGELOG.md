@@ -34,21 +34,28 @@ All notable changes are documented here. The format follows
   user cleared stays cleared (`filters=none`) until opened again from a link.
   `DateRangeFilter::presets([..])` sets quick-range buttons (default: today,
   last 7 and 30 days, this month, this year). Checked at boot (option
-  values, filter type, not on `belongs_to`). The API applies no default.
+  values, filter type, the column's kind, not on `belongs_to`, at most 10
+  conditions together). The API applies no default.
   The demo's posts list starts on this year's `published_at`.
 - Image columns (vocabulary 29, shared with filter defaults, both
   unreleased): `ImageColumn::make("cover")` on a `media()` or `media_list()`
   field shows its images in lists (`.size(px)` 16–160, default 40;
   `.limit(n)` of a list 1–10, default 3, then `+n`), loaded lazily; a click
   opens the image viewer without opening the record; a file that does not
-  load is a gray box. Not sortable or searchable; checked at boot. The demo's
+  load is a gray box. Not sortable or searchable; checked at boot. A list
+  with one shows at most 25 rows a page (each image is a download). The demo's
   posts list shows each cover.
 
 ### Changed
 - `DynResource::counted` takes the panel's zone (`Option<chrono_tz::Tz>`,
   `rustcms_admin::chrono_tz` re-exported);
-  `exports::CellKind` gains `Instant`. Only code implementing or matching
+  `exports::CellKind` gains `Instant`; `ColumnType` gains `Image`;
+  `ColumnSchema` gains `size`, `limit` and `preview`, `FilterSchema`
+  `default` and `presets`. Only code implementing, matching or building
   them is affected.
+- Dashboard comparisons (`compare_last_days`) count calendar days of the
+  panel's zone: across a change of the clocks, a day ago is the same time
+  yesterday (24 hours without a zone, as before).
 
 ## [0.17.0] — 2026-12-03
 

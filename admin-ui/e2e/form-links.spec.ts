@@ -61,7 +61,9 @@ test("tags are linked from the post's form; links are checked; unsaved changes a
   await expect(page.getByLabel("Title")).toHaveValue(`${title} renamed`);
   await posts.click();
   await page.getByRole("dialog", { name: "Discard unsaved changes?" }).getByRole("button", { name: "Discard changes" }).click();
-  await expect(page).toHaveURL(/\/admin\/r\/posts$/);
+  // The bare link, then the list's default filter written into it.
+  await expect(page).toHaveURL(/\/admin\/r\/posts(\?|$)/);
+  await expect(page.getByRole("heading", { name: "Posts" })).toBeVisible();
 
   // Leave nothing behind: trash, then delete for good (its links go with it).
   await page.goto(`/admin/r/posts?filters=none&search=${encodeURIComponent(title)}`);

@@ -138,3 +138,47 @@ fn limit_needs_a_list() {
 fn a_count_is_not_an_image_column() {
     Registry::new().register::<CountedImage>();
 }
+
+/// The cover is hidden from everyone by a field rule.
+pub struct HiddenCover;
+
+impl Resource for HiddenCover {
+    type Entity = note::Entity;
+    const SLUG: &'static str = "image_notes";
+
+    fn meta() -> ResourceMeta {
+        ResourceMeta::new("Note").title("title")
+    }
+
+    fn fields() -> Vec<Field> {
+        use note::Column as C;
+        vec![
+            Field::column(C::Title).required(),
+            Field::column(C::Cover).media().filterable().readable(|_| false),
+            Field::column(C::Gallery).media_list(8),
+        ]
+    }
+
+    fn table() -> Table {
+        Table::new()
+            .columns(vec![TextColumn::make("title"), ImageColumn::make("cover"), ImageColumn::make("gallery")])
+            .filters(vec![
+                SelectFilter::make("cover")
+                    .options([("00000000-0000-0000-0000-000000000000", "None")])
+                    .default(["00000000-0000-0000-0000-000000000000"]),
+            ])
+    }
+}
+
+db_test!(an_unreadable_field_has_no_image_column_or_default, |db: TestDb| async move {
+    let registry = Registry::new().register::<HiddenCover>().finish();
+    let notes = registry.get("image_notes").unwrap();
+    let principal = Principal { id: "1".into(), guard: "admin".into(), ..Default::default() };
+    let ctx =
+        Ctx::new(db.conn().clone(), principal.with(&["image_notes.view_any", "image_notes.view"]), registry.clone());
+    let schema = serde_json::to_value(notes.schema(&ctx, SchemaOperation::View, None).await.unwrap()).unwrap();
+    let columns: Vec<&str> =
+        schema["table"]["columns"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+    assert_eq!(columns, ["title", "gallery"], "{schema}");
+    assert_eq!(schema["table"]["filters"], json!([]), "{schema}");
+});

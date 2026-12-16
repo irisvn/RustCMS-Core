@@ -81,6 +81,18 @@ describe("image column", () => {
     expect(await screen.findByText("1 / 2")).toBeInTheDocument();
   });
 
+  it("only media ids make a file URL", () => {
+    render(<Providers><Cell column={column({ valueType: "json", limit: 5 })} record={record(["..", ".", "x/y", ids[0]])} /></Providers>);
+    const images = [...document.querySelectorAll("img")];
+    expect(images.map((i) => i.getAttribute("src"))).toEqual([`${API}/media/${ids[0]}/file`]);
+  });
+
+  it("rows of the previous query open no viewer", () => {
+    render(<Providers><Cell column={column({})} record={record(ids[0])} stale /></Providers>);
+    expect(document.querySelector("img")).not.toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("opens the viewer without reaching the row", async () => {
     const row = vi.fn();
     render(

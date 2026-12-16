@@ -133,6 +133,9 @@ export function safeHref(href: string): boolean {
 /** The panel URL of a media item's file. */
 export const mediaUrl = (apiPath: string, id: string) => `${apiPath}/media/${encodeURIComponent(id)}/file`;
 
+/** Whether `id` is a media id (a UUID): only those make a media file URL. */
+export const isMediaId = (id: unknown): id is string => typeof id === "string" && UUID.test(id);
+
 /** The media id behind one of the panel's media URLs, or null. */
 export function mediaIdOf(apiPath: string, src: unknown): string | null {
   if (typeof src !== "string") return null;
