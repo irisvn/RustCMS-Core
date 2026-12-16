@@ -173,7 +173,8 @@ wherever:
 |---|---|---|
 | Lists, record pages, history, queue, schedules | the browser's zone | the panel's |
 | Forms (`DateTimePicker`) | UTC (the input says so) | the panel's (the input names it, `GMT+7`) |
-| Date filters, the audit log's From and To | days of the browser's zone | days of the panel's |
+| Date filters | days of the browser's zone | days of the panel's |
+| The audit log's From and To | date-times of the browser's zone | date-times of the panel's |
 | Dashboard charts and compared periods | days of UTC | days of the panel's |
 | CSV exports | `2026-12-13T02:00:00Z` | `2026-12-13T09:00:00+07:00` (the same instant) |
 
@@ -182,7 +183,7 @@ another stops the boot. Where the clocks change, a time they skip is entered
 as the time after the change and a time they repeat as its first occurrence.
 Dates and local date-times have no zone and are never shifted. The API and
 the database keep instants in UTC (the [wire format](../reference/wire-format.md)).
-A saved form sends only the fields the user changed, and the rows of a
+Saving an edit sends only the fields the user changed, and the rows of a
 repeater send back their untouched instants as they were stored (the second
 of a repeated hour, fractions of a second). An export writes in UTC the rare
 instants whose offset has seconds (local mean times before 1900 or so).

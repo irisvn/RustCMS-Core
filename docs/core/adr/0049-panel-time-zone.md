@@ -62,11 +62,13 @@ Filament has `->timezone()` per field and a panel default
 
 ## Review (PR #12, 2026-12-16)
 
-- Repeater rows keep, per row, the stored instants their text cannot give
-  back (`~instants` in the row's form value: the second run of a repeated
-  hour, fractions of a second) and send them back unchanged while their text
-  is; text typed again reads as written. This replaces a module-wide map by
-  zone and text, which mixed up two rows showing the same hour.
+- Repeater rows (JSON and relationship) keep, per row, the instants given to
+  them (stored, or set by a reaction) that their text cannot give back
+  (`~instants` in the row's form value: the second run of a repeated hour,
+  fractions of a second), and send them while the text equals the one shown
+  (other text is read as written: the first run). Row inputs may not start
+  with `~` (checked at boot). This replaces a module-wide map by zone and
+  text, which mixed up two rows showing the same hour.
 - Without a zone, browser-local text is built in its own year (building it
   in 2000 first moved times that fell in that year's change of the clocks).
   Years are read with their era (year 0 is 1 BC).
@@ -79,4 +81,7 @@ Filament has `->timezone()` per field and a panel default
   2099 (browsers go on, so exports and the panel may differ after that); a
   historic midnight inside a change of less than an hour starts at the end
   of the change, as other skipped times; SQLite rows written as text with
-  another offset compare as text in lists (unchanged from before).
+  another offset compare as text in lists (unchanged from before); a
+  top-level field's value in a reaction's snapshot, or set by a reaction, is
+  read from its text (the first run of a repeated hour); an instant of year
+  0 shown in a zone west of UTC has no text the input can hold.

@@ -518,7 +518,9 @@ Repeater::make("faq")
   an RFC 3339 instant for `DateTimePicker`, an object of text for `KeyValue`,
   any JSON for `CustomInput`, a file id (a list with `.multiple`) for
   `FileUpload`, a document for `RichEditor`, and a list for a nested
-  `Repeater` (three deep at most). Empty inputs are left out of the row.
+  `Repeater` (three deep at most). Empty inputs are left out of the row. A
+  row's input names do not start with `~` (the panel keeps its own data
+  there; the boot stops otherwise).
 - **Files and documents in rows** are checked as a field's on every write:
   each file must be in the media library, visible to the user, of an accepted
   type and size; a document is checked as rich text, and its images as files.

@@ -451,6 +451,12 @@ refused_at_boot!(
     rows(components![TextInput::make("a"), TextInput::make("a")])
 );
 refused_at_boot!(
+    a_reserved_name,
+    Reserved,
+    "input `~instants`: a row's input names do not start with `~`",
+    rows(components![TextInput::make("~instants")])
+);
+refused_at_boot!(
     too_deep,
     TooDeep,
     "repeaters nest 3 deep at most",

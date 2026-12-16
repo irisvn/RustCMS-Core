@@ -5,7 +5,9 @@ import { dateOf, dayStart, nextDay } from "@/renderers/table";
 import { formatDateTime, formatWireDate, setLocale } from "@/i18n";
 import { readConfig } from "@/lib/config";
 import type { InputSchema } from "@/api/types";
-import { STORED_INSTANTS, parseRows, repeaterFormValue, rowOf, wireRows } from "@/schema/repeater";
+import { STORED_INSTANTS, keepInstant, parseRows, repeaterFormValue, rowOf, rowValue, wireRows } from "@/schema/repeater";
+import { type RelationRow, rowWire } from "@/schema/relation-rows";
+import type { RepeaterSchema } from "@/api/types";
 
 const iso = (d: Date | null) => d?.toISOString();
 
@@ -113,6 +115,23 @@ describe("panel time zone", () => {
     expect(rowOf(input.repeater!, {})).not.toHaveProperty(STORED_INSTANTS);
   });
 
+  it("keeps given instants in relationship rows and reaction patches", () => {
+    setTimeZone("America/New_York");
+    const at = { name: "at", label: "At", type: "date_time_picker", valueType: "instant", nullable: true, disabled: false, rules: [], columnSpan: 1 } as unknown as InputSchema;
+    const repeater = { components: [at] } as unknown as RepeaterSchema;
+    // A child row, or a row a reaction adds: the second run of 01:30.
+    const row = rowOf(repeater, { at: "2026-11-01T06:30:00Z" });
+    expect(row.at).toBe("2026-11-01T01:30");
+    expect(rowWire(repeater, { key: "1", values: row, changed: [] } as RelationRow)).toEqual({ at: "2026-11-01T06:30:00Z" });
+    // A reaction sets another one: kept the same way; one that reads back drops the entry.
+    row.at = "2026-11-01T01:45";
+    keepInstant(row, at, "2026-11-01T06:45:00Z");
+    expect(rowValue(at, row, row.at)).toBe("2026-11-01T06:45:00Z");
+    row.at = "2026-11-02T09:00";
+    keepInstant(row, at, "2026-11-02T14:00:00Z");
+    expect(row).not.toHaveProperty(STORED_INSTANTS);
+  });
+
   it("reads browser-local text on days the clocks changed in other years", () => {
     // Without a zone, the browser's: 8 October was a skipped midnight in Sao Paulo in 2000, not in 2026.
     const tz = process.env.TZ;
@@ -121,6 +140,9 @@ describe("panel time zone", () => {
       expect(iso(wallToInstant("2026-10-08T00:00", undefined))).toBe(new Date(2026, 9, 8, 0, 0).toISOString());
       expect(iso(wallToInstant("2026-10-08T00:00", undefined))).toBe("2026-10-08T03:00:00.000Z");
       expect(iso(wallToInstant("0050-03-01T00:00", undefined))?.startsWith("0050-03-01")).toBe(true);
+      // A midnight whose day started with a change of the clocks the evening before (Azores, 1916).
+      process.env.TZ = "Atlantic/Azores";
+      expect(iso(wallToInstant("1916-06-17T00:00", undefined))).toBe(new Date(1916, 5, 17, 0, 0).toISOString());
     } finally {
       process.env.TZ = tz;
     }

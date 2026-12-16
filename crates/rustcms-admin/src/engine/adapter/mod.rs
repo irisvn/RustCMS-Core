@@ -560,8 +560,9 @@ impl<R: Resource> ResourceAdapter<R> {
                 field(&filter.name).is_some_and(|f| f.belongs_to.is_some()),
             );
         }
-        // A bare link opens the list on every default at once: they fit in one request.
-        let predicates: usize = table_ui.filters.iter().map(default_predicates).sum();
+        // A bare link opens the list on every default at once: they fit in one
+        // request (the panel sends each `filter[field][op]` once).
+        let predicates = table_ui.filters.iter().flat_map(default_predicates).collect::<HashSet<_>>().len();
         assert!(
             predicates <= Limits::default().filters,
             "resource `{slug}`: filter defaults make {predicates} conditions, more than the {} a list request takes",
@@ -817,16 +818,25 @@ fn check_image_column(slug: &str, column: &crate::ui::TableColumn, media: Option
     );
 }
 
-/// Conditions a filter's default adds to a list request (a range: one per bound).
-fn default_predicates(filter: &crate::ui::TableFilter) -> usize {
+/// Conditions a filter's default adds to a list request, by field and bound
+/// (a range: one per end; the operator of an end follows the column's kind).
+fn default_predicates(filter: &crate::ui::TableFilter) -> Vec<(&str, &'static str)> {
     use crate::tables::{FilterDefault, Span};
+    let name = filter.name.as_str();
     match &filter.default {
-        None => 0,
-        Some(FilterDefault::Range(range)) => match range.span {
-            Span::Fixed { from, until } => usize::from(from.is_some()) + usize::from(until.is_some()),
-            _ => 2,
-        },
-        Some(_) => 1,
+        None => Vec::new(),
+        Some(FilterDefault::Range(range)) => {
+            let (from, until) = match range.span {
+                Span::Fixed { from, until } => (from.is_some(), until.is_some()),
+                _ => (true, true),
+            };
+            [(from, (name, "from")), (until, (name, "until"))]
+                .into_iter()
+                .filter(|(on, _)| *on)
+                .map(|(_, k)| k)
+                .collect()
+        }
+        Some(_) => vec![(name, "value")],
     }
 }
 

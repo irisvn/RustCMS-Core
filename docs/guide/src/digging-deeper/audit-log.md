@@ -212,7 +212,7 @@ behalf of the user who dispatched it.
 
 | Permission | Shows |
 |---|---|
-| `audit.view_all` | **System → Audit log**: every entry, newest first, filtered by event, subject, user and time (From and To in the panel's [time zone](../admin/tables.md#time-zone), the browser's without one). Meant for auditors: no row is hidden from them. |
+| `audit.view_all` | **System → Audit log**: every entry, newest first, filtered by event, subject, user and time (From and To are date-times of the panel's [time zone](../admin/tables.md#time-zone), the browser's without one). Meant for auditors: no row is hidden from them. |
 | `audit.view_auth` | with `audit.view_all`: also sign-in, sign-out, token and JWT entries (`auth.*`, `jwt.*`, `token.*`), and the client address and browser of every entry |
 | `audit.view` | **History** on a record's page, for records the user may view (scope and policy, as the page itself) |
 

@@ -4,8 +4,8 @@
 // added meanwhile, and rows the user cannot see, are never touched.
 import type { Envelope, InputSchema, JsonValue, RepeaterSchema } from "@/api/types";
 import type { Outer } from "./conditions";
-import { type FormValue, fromFormValue, inputsOf } from "./form";
-import { type Row, rowOf, rowProblems } from "./repeater";
+import { type FormValue, inputsOf } from "./form";
+import { type Row, rowOf, rowProblems, rowValue } from "./repeater";
 
 /** A row: a stored child (`key`) or a new one (`ref`), its form values and what changed. */
 export interface RelationRow {
@@ -89,7 +89,7 @@ export function rowWire(repeater: RepeaterSchema, row: RelationRow): Record<stri
     const form = row.values[i.name];
     if (form === undefined) continue;
     try {
-      const v = fromFormValue(i, form) as JsonValue | undefined;
+      const v = rowValue(i, row.values, form) as JsonValue | undefined;
       // A number half typed reads as NaN: left out too.
       if (v !== undefined && !(typeof v === "number" && !Number.isFinite(v))) out[i.name] = v;
     } catch {
@@ -113,7 +113,7 @@ export function changeOf(input: InputSchema, value: FormValue): JsonValue | unde
       if (only && !only.includes(i.name)) continue;
       const form = row.values[i.name];
       if (form === undefined) continue;
-      const v = fromFormValue(i, form) as JsonValue | undefined;
+      const v = rowValue(i, row.values, form) as JsonValue | undefined;
       // A new row leaves its empty inputs to the server's defaults; a change sends what the user cleared.
       if (v === undefined || (!only && (v === null || v === ""))) continue;
       out[i.name] = v;

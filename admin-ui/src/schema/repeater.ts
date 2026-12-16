@@ -21,18 +21,7 @@ export function rowOf(repeater: RepeaterSchema, wire: Record<string, unknown>, s
   const row: Row = Object.fromEntries(
     inputs.map((i) => [i.name, toFormValue(i, stored && wire[i.name] === undefined && i.type === "repeater" ? null : wire[i.name])]),
   );
-  if (stored) {
-    // Instants whose text reads back as another value (the second run of an
-    // hour the clocks repeat, fractions of a second): kept as stored, and sent
-    // back unchanged while their text is.
-    const kept: Record<string, string> = {};
-    for (const i of inputs) {
-      const value = wire[i.name];
-      if (i.valueType !== "instant" || typeof value !== "string") continue;
-      if (fromFormValue(i, row[i.name]!) !== value) kept[i.name] = value;
-    }
-    if (Object.keys(kept).length > 0) row[STORED_INSTANTS] = JSON.stringify(kept);
-  }
+  for (const i of inputs) keepInstant(row, i, wire[i.name]);
   return row;
 }
 
@@ -42,17 +31,38 @@ export function rowOf(repeater: RepeaterSchema, wire: Record<string, unknown>, s
  */
 export const STORED_INSTANTS = "~instants";
 
-/** The stored instant of `name` in `row`, when its text is still the one it was shown as. */
-function storedInstant(input: InputSchema, row: Row, form: FormValue): string | undefined {
+function keptOf(row: Row): Record<string, unknown> {
   const kept = row[STORED_INSTANTS];
-  if (typeof kept !== "string") return undefined;
-  let stored: unknown;
+  if (typeof kept !== "string") return {};
   try {
-    stored = (JSON.parse(kept) as Record<string, unknown>)[input.name];
+    const parsed = JSON.parse(kept) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
   } catch {
-    return undefined;
+    return {};
   }
-  return typeof stored === "string" && toFormValue(input, stored) === form ? stored : undefined;
+}
+
+/**
+ * Sets in `row` the value `wire` given to `input` (stored, or from a
+ * reaction): an instant whose text reads back as another value (the second
+ * run of an hour the clocks repeat, fractions of a second) is kept as given,
+ * and sent back unchanged while its text is (rows are JSON: the row's own
+ * `~instants` entry, never an input name).
+ */
+export function keepInstant(row: Row, input: InputSchema, wire: unknown) {
+  if (input.valueType !== "instant") return;
+  const kept = keptOf(row);
+  delete kept[input.name];
+  if (typeof wire === "string" && row[input.name] !== undefined && fromFormValue(input, row[input.name]!) !== wire) kept[input.name] = wire;
+  if (Object.keys(kept).length > 0) row[STORED_INSTANTS] = JSON.stringify(kept);
+  else delete row[STORED_INSTANTS];
+}
+
+/** The wire value of `input` in `row`: its kept instant while its text is unchanged, else read from its text. */
+export function rowValue(input: InputSchema, row: Row, form: FormValue): unknown {
+  const stored = input.valueType === "instant" ? keptOf(row)[input.name] : undefined;
+  if (typeof stored === "string" && toFormValue(input, stored) === form) return stored;
+  return fromFormValue(input, form);
 }
 
 /** The form value of a repeater holding `wire` rows (undefined: a new record's empty rows). */
@@ -86,7 +96,7 @@ export function wireRows(input: InputSchema, value: FormValue): JsonValue {
     for (const i of inputs) {
       const form = row[i.name];
       if (form === undefined) continue;
-      const wire = (storedInstant(i, row, form) ?? fromFormValue(i, form)) as JsonValue | undefined;
+      const wire = rowValue(i, row, form) as JsonValue | undefined;
       if (wire === null || wire === undefined || wire === "") continue;
       out[i.name] = wire;
     }

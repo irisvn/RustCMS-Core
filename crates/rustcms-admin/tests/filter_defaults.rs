@@ -27,6 +27,8 @@ pub mod note {
         pub due_on: Option<Date>,
         pub sent_at: Option<DateTimeUtc>,
         pub rank: i32,
+        pub starts_on: Option<Date>,
+        pub ends_on: Option<Date>,
     }
 
     #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
@@ -46,6 +48,8 @@ fn fields() -> Vec<Field> {
         Field::column(C::DueOn).filterable(),
         Field::column(C::SentAt).filterable(),
         Field::column(C::Rank).filterable(),
+        Field::column(C::StartsOn).filterable(),
+        Field::column(C::EndsOn).filterable(),
     ]
 }
 
@@ -158,12 +162,27 @@ resource!(
     vec![
         DateRangeFilter::make("due_on").default(DateRange::this_year()),
         DateRangeFilter::make("sent_at").default(DateRange::this_year()),
-        DateRangeFilter::make("due_on").default(DateRange::today()),
-        DateRangeFilter::make("sent_at").default(DateRange::today()),
-        DateRangeFilter::make("due_on").default(DateRange::this_week()),
+        DateRangeFilter::make("starts_on").default(DateRange::today()),
+        DateRangeFilter::make("ends_on").default(DateRange::this_week()),
         TernaryFilter::make("done").default(true),
+        SelectFilter::make("status").options([("open", "Open")]).default(["open"]),
+        SelectFilter::make("kind").options([("bug", "Bug")]).default(["bug"]),
     ]
 );
+// The same field twice: the panel sends its keys once.
+resource!(
+    SameFieldTwice,
+    vec![
+        DateRangeFilter::make("due_on").default(DateRange::this_year()),
+        DateRangeFilter::make("due_on").default(DateRange::today()),
+        DateRangeFilter::make("sent_at").default(DateRange::this_year()),
+        DateRangeFilter::make("sent_at").default(DateRange::today()),
+        DateRangeFilter::make("starts_on").default(DateRange::today()),
+        DateRangeFilter::make("ends_on").default(DateRange::this_week()),
+    ]
+);
+// Integers have no quick ranges.
+resource!(RangeOnANumber, vec![DateRangeFilter::make("rank")]);
 resource!(PresetsOnASelect, vec![SelectFilter::make("kind").options([("bug", "Bug")]).presets([DateRange::today()])]);
 
 #[test]
@@ -245,6 +264,16 @@ fn presets_need_a_date_column() {
 fn defaults_fit_in_one_request() {
     Registry::new().register::<TooManyDefaults>();
 }
+
+#[test]
+fn a_field_twice_counts_its_conditions_once() {
+    Registry::new().register::<SameFieldTwice>();
+}
+
+db_test!(only_date_columns_get_quick_ranges, |db: TestDb| async move {
+    let filters = filter_schemas(&db, Registry::new().register::<RangeOnANumber>().finish()).await;
+    assert!(filters[0].get("presets").is_none(), "{filters}");
+});
 
 #[test]
 #[should_panic(expected = "filter `kind` has presets but is not a date range filter")]
