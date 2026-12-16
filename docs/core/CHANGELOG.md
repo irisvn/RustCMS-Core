@@ -6,6 +6,17 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+- serde_json 1.0.157 (RUSTSEC-2026-0649: `RawValue` read from a map skipped
+  JSON validation; RUSTSEC-2026-0650: parsing a `Value` from untrusted input
+  could overflow the stack; RUSTSEC-2026-0659: a `bool` map key could give a
+  non-UTF-8 error message), lettre 0.11.26 with email-encoding 0.4.4
+  (RUSTSEC-2026-0665 to 0669: path traversal in `FileTransport::read`,
+  quadratic conversion of line endings, predictable MIME boundaries on
+  `wasm32-unknown-unknown`, CR/LF in custom header names, line breaks in SMTP
+  command arguments) and serde 1.0.230 (1.0.229 was yanked); all newer than
+  two weeks, as security exceptions.
+
 ## [0.17.0] — 2026-12-03
 
 ### Added
