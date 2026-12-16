@@ -196,6 +196,13 @@ describe("the list", () => {
     await waitFor(() => expect(router.state.location.search).toMatchObject({ filters: "none" }));
   });
 
+  it("a key the API is not sent does not count as an active filter", async () => {
+    mount("?filter[published][eq][x]=true");
+    await waitFor(() => expect(router.state.location.search).toMatchObject(thisYear));
+    // Only the default range is active: the malformed key is not sent, so not counted.
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Filters/ }).textContent).toBe("Filters1"));
+  });
+
   it("a table with an image column holds at most 25 rows a page", async () => {
     imageColumn = true;
     try {

@@ -586,9 +586,9 @@ async fn data(
         .map_err(|_| AppError::TooManyRequests { retry_after: 5 })?
         .map_err(AppError::internal)?;
     let now = Utc::now();
-    let zone = app.service::<PanelZone>().map(|z| *z).unwrap_or_default();
+    let zone = app.service::<PanelZone>().map(|z| (*z).clone()).unwrap_or_default();
     let data = match &widget.kind {
-        Kind::Stat { compare: None } => match resource.counted(&ctx, &widget.query(None), None, &[], zone.0).await? {
+        Kind::Stat { compare: None } => match resource.counted(&ctx, &widget.query(None), None, &[], &zone).await? {
             Counted::Counts { total, .. } => WidgetData::Stat { value: total.to_string(), previous: None },
             Counted::TooMany => WidgetData::TooMany,
         },
@@ -597,7 +597,7 @@ async fn data(
             // "a day ago" is the same time yesterday, not 24 hours ago.
             let (one, two) = (zone.days_before(now, *days), zone.days_before(now, 2 * *days));
             let ranges = [(one, now), (two, one)];
-            match resource.counted(&ctx, &widget.query(None), Some(date), &ranges, zone.0).await? {
+            match resource.counted(&ctx, &widget.query(None), Some(date), &ranges, &zone).await? {
                 Counted::Counts { ranges, .. } => {
                     WidgetData::Stat { value: ranges[0].to_string(), previous: Some(ranges[1].to_string()) }
                 }
@@ -608,7 +608,7 @@ async fn data(
             // Days of the panel's time zone (ADR 0049), UTC without one.
             let days = buckets(*bucket, *last, zone.date(now));
             let ranges: Vec<_> = days.iter().map(|(start, end)| (zone.midnight(*start), zone.midnight(*end))).collect();
-            match resource.counted(&ctx, &widget.query(None), Some(date), &ranges, zone.0).await? {
+            match resource.counted(&ctx, &widget.query(None), Some(date), &ranges, &zone).await? {
                 Counted::Counts { ranges: counts, .. } => WidgetData::Chart {
                     buckets: days
                         .iter()
@@ -689,13 +689,13 @@ mod tests {
         use crate::panel::zone::PanelZone;
         let at = |s: &str| chrono::DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc);
         // 06:30 in Hanoi is still the day before in UTC.
-        let hcm = PanelZone(Some(PanelZone::parse("Asia/Ho_Chi_Minh")));
+        let hcm = PanelZone::named("Asia/Ho_Chi_Minh");
         let now = at("2026-12-12T23:30:00Z");
         let today = buckets(Bucket::Day, 1, hcm.date(now));
         assert_eq!(today, [(day("2026-12-13"), day("2026-12-14"))]);
         assert_eq!(hcm.midnight(today[0].0), at("2026-12-12T17:00:00Z"));
         // The day the clocks go back in New York lasts 25 hours.
-        let ny = PanelZone(Some(PanelZone::parse("America/New_York")));
+        let ny = PanelZone::named("America/New_York");
         let (start, end) = buckets(Bucket::Day, 1, day("2026-11-01"))[0];
         assert_eq!(ny.midnight(end) - ny.midnight(start), chrono::Duration::hours(25));
     }

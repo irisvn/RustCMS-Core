@@ -149,7 +149,7 @@ fn header_line(columns: &[(String, CellKind)]) -> String {
 }
 
 /// The line of one record, its instants in `zone`.
-fn row_line(columns: &[(String, CellKind)], record: &Data, zone: PanelZone) -> String {
+fn row_line(columns: &[(String, CellKind)], record: &Data, zone: &PanelZone) -> String {
     csv::line(columns.iter().map(|(name, kind)| {
         let value = record.get(name).unwrap_or(&Value::Null);
         match (kind, value) {
@@ -164,7 +164,7 @@ fn row_line(columns: &[(String, CellKind)], record: &Data, zone: PanelZone) -> S
 
 /// The panel's time zone (none when the provider did not bind one).
 fn zone_of(app: &AppState) -> PanelZone {
-    app.service::<PanelZone>().map(|z| *z).unwrap_or_default()
+    app.service::<PanelZone>().map(|z| (*z).clone()).unwrap_or_default()
 }
 
 /// What the audit log keeps of a query: its shape, never searched or filtered values.
@@ -188,7 +188,7 @@ async fn audit_export(ctx: &Ctx, slug: &str, rows: usize, query: &ListQuery, exp
     Ok(())
 }
 
-fn csv_response(body: impl IntoResponse, slug: &str, len: Option<u64>, zone: PanelZone) -> AppResult<Response> {
+fn csv_response(body: impl IntoResponse, slug: &str, len: Option<u64>, zone: &PanelZone) -> AppResult<Response> {
     let mut response = body.into_response();
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/csv; charset=utf-8"));
@@ -227,7 +227,7 @@ async fn export_now(
     // A chunk at a time: only the file is kept, within its budget.
     for chunk in keys.chunks(100) {
         for (_, record) in resource.export_rows(&ctx, &query, chunk, &names).await? {
-            body.push_str(&row_line(&columns, &record, zone));
+            body.push_str(&row_line(&columns, &record, &zone));
             rows += 1;
             if body.len() > SYNC_BYTES {
                 return Err(too_large());
@@ -236,7 +236,7 @@ async fn export_now(
     }
     audit_export(&ctx, &slug, rows, &query, None).await?;
     let len = body.len() as u64;
-    csv_response(body, &slug, Some(len), zone)
+    csv_response(body, &slug, Some(len), &zone)
 }
 
 /// `POST {resource}/exports?{list query}` (no body, or `{}`): a background
@@ -405,7 +405,7 @@ async fn download(State(app): State<AppState>, AdminCtx(ctx): AdminCtx, Path(id)
     let key = row.storage_key.as_deref().ok_or_else(|| AppError::internal("export without a file"))?;
     let (body, len) = storage.open(&StorageKey::parse(key)?).await?;
     audit_export(&ctx, &row.resource, keys.len(), &query, Some(&row.id.to_string())).await?;
-    csv_response(body, &row.resource, Some(len), zone_of(&app))
+    csv_response(body, &row.resource, Some(len), &zone_of(&app))
 }
 
 /// Builds a background export (`admin.export`).
@@ -574,7 +574,7 @@ async fn build(job: &JobCtx, row: &entity::Model) -> Result<(), Result<Refused, 
         resource.admit_export(&ctx).await.map_err(refusal)?;
         let columns = fixed_columns(resource.as_ref(), &ctx, &fixed)?;
         for (key, record) in resource.export_rows(&ctx, &query, chunk, &names).await.map_err(refusal)? {
-            let text = row_line(&columns, &record, zone);
+            let text = row_line(&columns, &record, &zone);
             bytes += text.len();
             if bytes > MAX_BYTES {
                 return Err(Ok(Refused("too_large")));

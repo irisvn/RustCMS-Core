@@ -254,7 +254,7 @@ pub trait DynResource: Send + Sync {
         query: &ListQuery,
         date: Option<&str>,
         ranges: &[(chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>)],
-        zone: Option<chrono_tz::Tz>,
+        zone: &crate::PanelZone,
     ) -> AppResult<Counted>;
     /// How many records the user may list hold each of `parents` in `field`
     /// (count columns); empty when too many must be checked one by one.

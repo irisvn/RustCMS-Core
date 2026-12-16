@@ -13,10 +13,9 @@ does not surprise you in production.
   relations over one pivot table, or to a resource declaring `lock_parent`.
 - Excel files; dashboard widgets with sums or averages (widgets count or list
   records).
-- Changes of the clocks after 2099 in the panel's time zone: the server's copy
-  of the time zone rules stops there (CSV exports then write standard time),
-  while browsers go on; and the rare historic days whose midnight fell inside a
-  change of less than an hour.
+- The rare historic days whose midnight, in the panel's time zone, fell inside
+  a change of the clocks of less than an hour (the day starts at the end of the
+  change).
 - Email verification flows (invitations mark the address verified).
 - Mail rate limits shared between instances (`max_per_minute` counts per
   process); DKIM signing; attachments.
