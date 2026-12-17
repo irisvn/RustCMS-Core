@@ -1,7 +1,29 @@
 # Release notes
 
-RustCMS is in pre-release. The current version is **0.17.0**; 0.1.0-alpha.0
+RustCMS is in pre-release. The current version is **0.18.0**; 0.1.0-alpha.0
 was the first published one.
+
+## 0.18.0
+
+Read the [upgrade guide](upgrade.md#from-0170-to-0180) first: no migration,
+one change to the API (`DynResource::counted` takes the panel's zone).
+Contributed by @giangittb112000.
+
+- **The panel's time zone**: `AdminProvider::timezone("Asia/Ho_Chi_Minh")`
+  shows, enters and filters date-times in that zone (lists, record pages,
+  forms, date filters, the audit log), counts the dashboard's days in it and
+  writes its offset in CSV exports. The database and the API keep UTC; without
+  it nothing changes ([time zone](admin/tables.md#time-zone)).
+- **Filter defaults and date presets**: a list can open already filtered
+  (`TableFilter::default`, e.g. this year's posts), and a date range filter
+  has quick-range buttons (`presets`). A list the user cleared stays cleared
+  ([default values](admin/tables.md#default-values),
+  [date presets](admin/tables.md#date-presets)).
+- **Image columns**: `ImageColumn::make("cover")` shows a media field's
+  images in lists; a click opens the image viewer
+  ([images](admin/tables.md#images)).
+- **Security**: serde_json 1.0.157, lettre 0.11.26 and serde 1.0.230, for
+  advisories in JSON parsing and in sending mail.
 
 ## 0.17.0
 
