@@ -8,7 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, FileText, Upload as UploadIcon, ZoomIn } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { usePanelConfig } from "@/api/context";
-import { keys, usePanel, useRecords } from "@/api/queries";
+import { keys, readAgain, usePanel, useRecords } from "@/api/queries";
 import { type Envelope, type MediaItem, NONE_OPTION } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { useImageViewer, viewerImageOf } from "@/components/lightbox";
@@ -133,7 +133,7 @@ function PickerBody({ onClose, onPick, action, rules }: {
   const uploads = useUploads({
     onUploaded: (item) => {
       add(item);
-      void client.invalidateQueries({ queryKey: keys.records("media") });
+      void readAgain(client, keys.records("media"));
     },
     check,
     collection: rules.collection,

@@ -1,4 +1,4 @@
-import { type QueryClient, keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, type QueryFilters, keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { t, useLocale } from "@/i18n";
 import type { ApiClient } from "./client";
 import type {
@@ -127,20 +127,37 @@ export function retryPending(session: Session, slug: string): Promise<{ result: 
   });
 }
 
+/**
+ * Reads again what matches `queryKey`. A read sent before the write may
+ * answer from before it: it is cancelled first, as `invalidateQueries` alone
+ * would reuse it for a query that has no data yet (a list just switched to the
+ * trash while a record was being deleted).
+ */
+export async function readAgain(client: QueryClient, filters: QueryFilters | readonly unknown[]) {
+  const query: QueryFilters = Array.isArray(filters) ? { queryKey: filters } : (filters as QueryFilters);
+  // Only reads without data yet: `invalidateQueries` already restarts the others.
+  await client.cancelQueries({
+    ...query,
+    fetchStatus: "fetching",
+    predicate: (q) => q.state.data === undefined && (query.predicate?.(q) ?? true),
+  });
+  await client.invalidateQueries(query);
+}
+
 /** After any write: lists, records, schemas (abilities), relationship options and the audit log may have changed. */
 export function invalidateAfterWrite(client: QueryClient, slug: string) {
   return Promise.all([
-    client.invalidateQueries({ queryKey: keys.records(slug) }),
+    readAgain(client, keys.records(slug)),
     // Extension views' reads of this resource (`props.resources`, ADR 0032).
-    client.invalidateQueries({ queryKey: ["rustcms.r", slug] }),
-    client.invalidateQueries({ queryKey: ["schema", slug] }),
-    client.invalidateQueries({ queryKey: ["options"] }),
-    client.invalidateQueries({ queryKey: ["history", slug] }),
-    client.invalidateQueries({ queryKey: ["audit"] }),
+    readAgain(client, ["rustcms.r", slug]),
+    readAgain(client, ["schema", slug]),
+    readAgain(client, ["options"]),
+    readAgain(client, ["history", slug]),
+    readAgain(client, ["audit"]),
     // Custom pages and slots may show what changed.
-    client.invalidateQueries({ queryKey: ["custom"] }),
+    readAgain(client, ["custom"]),
     // Counts and latest records may change with any write.
-    client.invalidateQueries({ queryKey: ["dashboard"] }),
+    readAgain(client, ["dashboard"]),
   ]);
 }
 
@@ -240,7 +257,7 @@ export function useLinkWrite(target: string, via: Via) {
             ),
       ),
     onSettled: () =>
-      Promise.all([invalidateAfterWrite(client, via.parent), client.invalidateQueries({ queryKey: keys.records(target) })]),
+      Promise.all([invalidateAfterWrite(client, via.parent), readAgain(client, keys.records(target))]),
   });
 }
 
@@ -293,9 +310,9 @@ export function useSaveRecord(slug: string, key?: string, origin?: string, via?:
     // Only after a successful save: a rejected one must not refetch under the user's draft.
     onSuccess: async () => {
       await invalidateAfterWrite(client, slug);
-      if (via) await client.invalidateQueries({ queryKey: keys.records(via.parent) });
+      if (via) await readAgain(client, keys.records(via.parent));
       // Links chosen in the form: this record's relation lists (cached under each target).
-      await client.invalidateQueries({ predicate: (q) => q.queryKey[0] === "records" && q.queryKey[2] === "relation" && q.queryKey[3] === slug });
+      await readAgain(client, { predicate: (q) => q.queryKey[0] === "records" && q.queryKey[2] === "relation" && q.queryKey[3] === slug });
     },
   });
 }
