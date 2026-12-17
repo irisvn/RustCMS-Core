@@ -6,6 +6,8 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.18.0] — 2026-12-17
+
 ### Security
 - serde_json 1.0.157 (RUSTSEC-2026-0649: `RawValue` read from a map skipped
   JSON validation; RUSTSEC-2026-0650: parsing a `Value` from untrusted input

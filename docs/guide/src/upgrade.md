@@ -29,6 +29,24 @@
    To upgrade to another version than the command's, install that command
    first (`rustcms self-update --version vX.Y.Z`).
 
+## From 0.17.0 to 0.18.0
+
+No migration. One change to the API: `DynResource::counted` takes the panel's
+zone, `&PanelZone` (`rustcms_admin::PanelZone`). Only code implementing
+`DynResource` itself is affected (the engine implements it for resources);
+pass the zone on, or `&PanelZone::default()` for UTC days as before. Code
+matching `exports::CellKind`, `ColumnType`, or building `ColumnSchema` or
+`FilterSchema` by hand meets their new variant and fields.
+
+Nothing changes until the panel names a zone: add
+`.timezone("Asia/Ho_Chi_Minh")` to `AdminProvider` to show and enter
+date-times in it ([time zone](admin/tables.md#time-zone)). Dashboard
+comparisons (`compare_last_days`) now count calendar days of the zone. A
+repeater's row inputs may no longer be named with a leading `~` (checked at
+boot). The SDK's `VERSION` is 0.18.0 and its `ui` stays 6. **Rollback:**
+install 0.17.0 again and remove `timezone`, filter `default`/`presets` and
+`ImageColumn` from the code.
+
 ## From 0.16.0 to 0.17.0
 
 No migration. One change to the API: `AppError::Internal` holds an
