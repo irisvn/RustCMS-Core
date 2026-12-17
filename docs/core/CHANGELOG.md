@@ -59,6 +59,12 @@ All notable changes are documented here. The format follows
   panel's zone: across a change of the clocks, a day ago is the same time
   yesterday (24 hours without a zone, as before).
 
+### Fixed
+- A list read while a write was running (switching to the trash while a
+  record was being deleted) could keep showing the list from before the
+  write: reads without data yet are now cancelled and read again after every
+  write (TanStack Query reused them otherwise).
+
 ## [0.17.0] — 2026-12-03
 
 ### Added
