@@ -455,6 +455,38 @@ edited. The demo's categories give a new post switched to published a title:
 - **Nothing is written.** The panel shows the changes as unsaved edits; the
   save checks every row as usual.
 
+## Creating several records in a row
+
+`Form::create_another` adds a **Create & continue** button to the create form.
+It saves the record, then opens an empty create form in place that keeps the
+values of the inputs you name, for entering many records that share some
+values (the questions of one subject, the products of one category):
+
+```rust
+Form::new().create_another(["subject_id", "skill_id", "status"]).schema(components![
+    SelectInput::make("subject_id"),
+    SelectInput::make("skill_id"),
+    SelectInput::make("status"),
+    TextInput::make("title"),
+])
+```
+
+- **Create** works as before and opens the record. A refused save keeps the
+  form as it is, whichever button was used.
+- The kept values are in the browser only, until the user leaves the page.
+  They are sent with the next record like typed ones, and checked again.
+- An input hidden by its [condition](#showing-inputs-under-conditions) or left
+  alone is not kept. An empty list keeps nothing.
+- [Options computed on the server](#options-computed-on-the-server) are asked
+  again for the kept values. [Reactions](#reacting-to-changes) do not run for
+  them: keep what a reaction filled as well, if the next record needs it.
+- On a create form opened from a relation section, the next record goes to
+  the same parent.
+- The boot refuses a name that is not an input of the form or appears twice,
+  an encrypted field, a password input, a belongs-to-many input and a
+  relationship repeater. A field the user may write but not read is not kept.
+  Settings and action forms have no such button.
+
 ## Leaving with unsaved changes
 
 A create or edit form with changes not saved asks before the user leaves it:

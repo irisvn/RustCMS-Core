@@ -334,19 +334,27 @@ impl<R: Resource> DynResource for ResourceAdapter<R> {
             return Err(AppError::Forbidden);
         }
         let links = self.link_inputs(ctx, op, viewed.as_ref()).await;
+        let components =
+            self.fill_row_repeaters(ctx, self.components(ctx, &self.form.components, op, &links), op, key).await;
+        // Only on the create form, and only inputs this user gets there and may read back.
+        let create_another = (op == SchemaOperation::Create)
+            .then(|| {
+                let keep = self.form.create_another.as_ref()?;
+                Some(
+                    keep.iter()
+                        .filter(|name| crate::schema::holds_readable_input(&components, name))
+                        .cloned()
+                        .collect(),
+                )
+            })
+            .flatten();
         Ok(ResourceSchema {
             schema_version: SCHEMA_VERSION,
             vocabulary_version: VOCABULARY_VERSION,
             resource: ResourceAdapter::info(self).translated(ctx),
             operation: op,
             abilities,
-            form: FormSchema {
-                columns: self.form.columns,
-                components: self
-                    .fill_row_repeaters(ctx, self.components(ctx, &self.form.components, op, &links), op, key)
-                    .await,
-                width: self.form.width,
-            },
+            form: FormSchema { columns: self.form.columns, components, width: self.form.width, create_another },
             table: self.table_schema(ctx).await,
             relations: match (&viewed, op) {
                 (Some(record), SchemaOperation::View) => self.relation_schemas(ctx, record).await,

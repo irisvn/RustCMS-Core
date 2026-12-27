@@ -63,7 +63,7 @@ impl Resource for QuestionResource {
         use question::Column as C;
         vec![
             Field::column(C::Title).required(),
-            Field::column(C::Body).rich_text().nodes(["app.blank"]),
+            Field::column(C::Body).rich_text().nodes(["app.blank"]).numbered_blanks(),
             // Rich text without application nodes.
             Field::column(C::Intro).rich_text(),
         ]
@@ -349,3 +349,38 @@ fn a_field_names_a_node_once() {
 fn a_node_is_declared_once() {
     boot(|| vec![Field::column(question::Column::Body).rich_text()], vec![blank(), blank()]);
 }
+
+#[test]
+#[should_panic(expected = "has numbered blanks but is not `rich_text()`")]
+fn numbered_blanks_need_a_rich_text_field() {
+    boot(|| vec![Field::column(question::Column::Body).numbered_blanks()], vec![blank()]);
+}
+
+db_test!(only_fields_with_numbered_blanks_say_so, |db: TestDb| async move {
+    // The names of the components with `numberedBlanks`, at any depth.
+    fn marked(value: &Value, out: &mut Vec<String>) {
+        if value.get("numberedBlanks") == Some(&json!(true)) {
+            out.push(value["name"].as_str().unwrap().to_owned());
+        }
+        match value {
+            Value::Array(list) => list.iter().for_each(|v| marked(v, out)),
+            Value::Object(map) => map.values().for_each(|v| marked(v, out)),
+            _ => {}
+        }
+    }
+    let registry = registry(&db).await;
+    let ctx = Ctx::new(db.conn().clone(), editor(), registry.clone());
+    let questions = registry.get("questions").unwrap();
+    // What was typed is stored as it is.
+    let body = doc(4, json!({"type": "math", "attrs": {"latex": "||1|| + 2 = 4"}}));
+    let created = questions.create(&ctx, data(json!({"title": "Q", "body": body.clone()}))).await.unwrap();
+    assert_eq!(created.data["body"], body);
+    let form = serde_json::to_value(questions.schema(&ctx, SchemaOperation::Create, None).await.unwrap().form).unwrap();
+    let mut names = Vec::new();
+    marked(&form, &mut names);
+    assert_eq!(names, ["body"]);
+    let view = questions.schema(&ctx, SchemaOperation::View, Some(&created.key)).await.unwrap();
+    let mut names = Vec::new();
+    marked(&serde_json::to_value(view.infolist).unwrap(), &mut names);
+    assert_eq!(names, ["body"]);
+});

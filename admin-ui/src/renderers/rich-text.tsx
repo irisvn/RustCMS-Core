@@ -12,7 +12,7 @@ import {
   ListOrdered, Minus, PencilLine, Puzzle, Quote, Rows3, Settings2, Sigma, Strikethrough, Subscript, Superscript, Table as TableIcon, TableRowsSplit,
   TriangleAlert, Underline, Video, X,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import type * as React from "react";
 import type { MediaItem, RichNodeSchema } from "@/api/types";
 import { DropdownMenu, DropdownMenuItem } from "@/components/ui/menu";
@@ -30,6 +30,7 @@ import { useImageViewer } from "@/components/lightbox";
 import { MediaPicker, usePickerAccess } from "./media-picker";
 import { UploadList, useUploads } from "./uploads";
 import { RichCallout, RichEmbed, RichImage, RichTable, RichTableCell, RichTableHeader, RichTableRow } from "./rich-text-nodes";
+import { BlankBoxes, BlankText, NumberedBlanks } from "./rich-text-blanks";
 import { FORMULA_NODES, FormulaFields, type FormulaKind, MathView, formulaExtensions } from "./rich-text-math";
 import { later, useT } from "@/i18n";
 
@@ -86,6 +87,7 @@ export function RichEditorWidget({ id, label, value, onChange, disabled, invalid
 }) {
   const t = useT();
   const full = toolbar !== "compact";
+  const numberedBlanks = useContext(NumberedBlanks);
   // The compact toolbar still offers what the selection holds: pasted or stored
   // formatting stays editable and removable.
   const shown = (active: boolean) => full || active;
@@ -160,6 +162,7 @@ export function RichEditorWidget({ id, label, value, onChange, disabled, invalid
       RichSubscript,
       ...appNodeExtensions(nodes, (position) => editElement.current(position)),
       ...formulaExtensions((position) => editFormula.current(position)),
+      ...(numberedBlanks ? [BlankBoxes] : []),
     ],
     content: toEditor(stored ?? { type: "doc", version: 2, content: [] }, apiPath),
     editorProps: {
@@ -796,7 +799,8 @@ function RichNode({ node, nodes, apiPath, declared, view }: {
       // Only inside a table (drawn there): out of place, an unknown part.
       return <AppNode name={node.type} attrs={undefined} />;
     case "text": {
-      let out: React.ReactNode = node.text ?? "";
+      const code = node.marks?.some((m) => m.type === "code");
+      let out: React.ReactNode = code ? node.text ?? "" : <BlankText text={node.text ?? ""} />;
       for (const mark of node.marks ?? []) {
         if (mark.type === "bold") out = <strong>{out}</strong>;
         else if (mark.type === "italic") out = <em>{out}</em>;

@@ -746,6 +746,7 @@ pub(crate) fn rows_schema(
                             .repeater
                             .as_deref()
                             .map(|nested| Box::new(rows_schema(nested, t, disabled, nodes))),
+                        numbered_blanks: false,
                         rich_nodes: match nodes {
                             Some(table) if !content.nodes.is_empty() => crate::adapter::schema::rich_node_schemas(
                                 crate::rich_text::Accepts { nodes: table, only: Some(&content.nodes) },

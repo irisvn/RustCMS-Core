@@ -80,6 +80,10 @@ const isFormat = (c: string) => {
 };
 const fail = (code: FormulaErrorCode, at: number) => new FormulaError(code, at + 1);
 
+/** Where each symbol, letter and number starts in the LaTeX (characters from 0); nodes themselves say no more than their meaning. */
+const starts = new WeakMap<MathNode, number>();
+export const startOf = (node: MathNode) => starts.get(node);
+
 class Parser {
   at = 0;
   constructor(readonly chars: string[]) {}
@@ -118,7 +122,10 @@ class Parser {
         items.push(scripts);
         continue;
       }
-      items.push(this.atom(depth));
+      const at = this.at;
+      const atom = this.atom(depth);
+      starts.set(atom, at);
+      items.push(atom);
     }
   }
 

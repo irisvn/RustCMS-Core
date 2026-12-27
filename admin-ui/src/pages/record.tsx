@@ -3,7 +3,7 @@ import { Pencil, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { ApiError } from "@/api/client";
-import { useUncertain } from "@/api/context";
+import { useApi, useUncertain } from "@/api/context";
 import { type Via, useComputed, useDeleteRecord, useRecord, useSaveRecord, useSchema } from "@/api/queries";
 import { RelationSection, boundInput, boundValue } from "./relations";
 import { RecordHistory } from "./audit";
@@ -28,6 +28,7 @@ import { errorText, show, type Text, useLocale, useT } from "@/i18n";
 import { editResolver } from "@/schema/resolver";
 import type { PendingWrite } from "@/app/session";
 import { leavingOnPurpose } from "@/lib/leave";
+import { pushToast } from "@/lib/toast";
 import { PHONE, useMediaQuery } from "@/lib/media-query";
 
 
@@ -58,6 +59,9 @@ export function FormPage({ slug, recordKey, via }: { slug: string; recordKey?: s
   const shownBlind = useRef<string | null>(null);
   const viewable = !editing || (schema.data?.abilities.view === true && shownBlind.current !== identity);
   const record = useRecord(slug, recordKey ?? "", { enabled: editing && viewable && !!schema.data });
+  // "Create & continue": each saved record opens a fresh form holding the values to keep.
+  const [another, setAnother] = useState<{ identity: string; round: number; kept: FormValues } | null>(null);
+  const next = another?.identity === identity ? another : null;
 
   if (schema.isLoading || (editing && viewable && record.isLoading) || (via && parentSchema.isLoading)) return <Loading />;
   if (via && (!binding || !binding.create)) {
@@ -76,12 +80,14 @@ export function FormPage({ slug, recordKey, via }: { slug: string; recordKey?: s
     <RecordForm
       refreshError={refreshError}
       // Keyed by identity only: refetches (window focus, failed saves) never reset a draft.
-      key={identity}
+      key={next ? `${identity}:${next.round}` : identity}
       slug={slug}
       recordKey={recordKey}
       via={via && binding ? { ...via, field: binding.field, fixed: binding.fixed } : undefined}
       schema={schema.data}
       record={editing && viewable ? record.data : undefined}
+      kept={next?.kept}
+      onAnother={(kept) => setAnother({ identity, round: (next?.round ?? 0) + 1, kept })}
     />
   );
 }
@@ -93,6 +99,8 @@ function RecordForm({
   record,
   refreshError,
   via,
+  kept,
+  onAnother,
 }: {
   slug: string;
   recordKey?: string;
@@ -101,9 +109,14 @@ function RecordForm({
   refreshError?: unknown;
   /** Creating through a relation; its field (and a filtered relation's, `fixed`) is set by the server, so not shown. */
   via?: Via & { field: string; fixed?: Record<string, JsonValue> };
+  /** Values kept from the record created before in this form ("Create & continue"). */
+  kept?: FormValues;
+  /** The record was created and the user goes on with another one, keeping these values. */
+  onAnother: (kept: FormValues) => void;
 }) {
   const t = useT();
   const navigate = useNavigate();
+  const api = useApi();
   // Completion redirects only apply while the page that started the write is shown.
   const mounted = useMounted();
   const editing = recordKey !== undefined;
@@ -122,7 +135,7 @@ function RecordForm({
     () => editResolver(inputs, editing, (name) => dirty.current(name), components),
     [inputs, editing, components],
   );
-  const form = useForm<FormValues>({ defaultValues: defaultValues(inputs, record?.data), resolver });
+  const form = useForm<FormValues>({ defaultValues: { ...defaultValues(inputs, record?.data), ...kept }, resolver });
   // Placeholders are not values: on create (database defaults apply to untouched
   // fields), on a blind edit, and for write-only inputs, only what the user
   // touched is submitted, even when it equals a placeholder (false, empty).
@@ -130,13 +143,15 @@ function RecordForm({
   // (equal to the database's), and non-nullable toggles/checkboxes, whose "off"
   // is a real value (the entity declares any other default). Other untouched
   // inputs are left out so database defaults and hooks apply. Write-only inputs
-  // are only ever sent when touched.
+  // are only ever sent when touched. Values kept from the record before are sent
+  // like touched ones, but losing them is not losing the user's work: leaving does not ask.
+  const isKept = (name: string) => kept !== undefined && name in kept;
   const shownAsSet = (i: InputSchema) =>
     !i.writeOnly && (i.default !== undefined || ((i.type === "toggle" || i.type === "checkbox") && !i.nullable));
   const byIntent = (name: string) =>
     inputs.some((i) => i.name === name && (i.writeOnly || (!editing && !shownAsSet(i)))) || blind;
   const touchedOrShown = (name: string) =>
-    touched.current.has(name) || (!editing && inputs.some((i) => i.name === name && shownAsSet(i)));
+    touched.current.has(name) || isKept(name) || (!editing && inputs.some((i) => i.name === name && shownAsSet(i)));
   dirty.current = (name) =>
     byIntent(name) ? touchedOrShown(name) : !editing || form.getFieldState(name).isDirty;
   // This form's identity: a retried create continues here only if it came from here.
@@ -221,10 +236,29 @@ function RecordForm({
   );
   const blocker = useBlocker({ shouldBlockFn, enableBeforeUnload: blocking, withResolver: true });
 
+  // The save in progress came from "Create & continue": the values its next form keeps.
+  const continuing = useRef<FormValues | null>(null);
+  const createAnother = editing ? undefined : schema.form.createAnother;
+  // A form opened that way starts at its first input left to fill in that can
+  // take the focus (not one hidden by a condition, a closed section or another tab).
+  useEffect(() => {
+    if (!kept) return;
+    for (const input of inputs) {
+      if (createAnother?.includes(input.name) || input.disabled) continue;
+      const control = document.getElementById(`field-${input.name}`);
+      control?.focus();
+      if (control && document.activeElement === control) break;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // After a save (or a retried one that went through).
   const afterSave = async (saved: Envelope) => {
     done.current = true;
-    if (via) {
+    if (continuing.current) {
+      pushToast("success", t("record.createdNext"), api.epoch);
+      onAnother(continuing.current);
+    } else if (via) {
       // Back to the parent, where the new record is listed.
       await navigate({ to: "/r/$slug/records/$key", params: { slug: via.parent, key: via.record } });
     } else if (saved.abilities.view) {
@@ -234,7 +268,7 @@ function RecordForm({
     }
   };
 
-  const submit = form.handleSubmit(async (values) => {
+  const submit = (another: boolean) => form.handleSubmit(async (values) => {
     if (busy.size > 0) return;
     setFormErrors(() => () => []);
     refused.current = null;
@@ -245,9 +279,14 @@ function RecordForm({
     // (no round trip through the input's text form).
     if (!editing) {
       for (const i of inputs) {
-        if (i.default !== undefined && !touched.current.has(i.name) && i.name in payload) payload[i.name] = i.default;
+        if (i.default !== undefined && !touched.current.has(i.name) && !isKept(i.name) && i.name in payload) payload[i.name] = i.default;
       }
     }
+    // Only what the user chose and this save sends: an input left alone starts
+    // over (a declared default goes out as declared each time), as does a hidden one.
+    continuing.current = another
+      ? Object.fromEntries((createAnother ?? []).filter((n) => n in payload && (touched.current.has(n) || isKept(n))).map((n) => [n, values[n]!]))
+      : null;
     try {
       const saved = await save.mutateAsync(payload);
       if (mounted.current) await afterSave(saved);
@@ -282,11 +321,12 @@ function RecordForm({
   const title = editing
     ? t("record.editTitle", { record: record?.title ?? schema.resource.label.toLocaleLowerCase() })
     : t("list.new", { resource: schema.resource.label.toLocaleLowerCase() });
+  const locked = readOnly || uncertain || busy.size > 0 || save.isPending || form.formState.isSubmitting;
   // The language changed: same form and values, labels of the latest schema.
   const shown = relabel(withOptions(components, formOptions.options), schema.form.components);
   return (
     <Page className={formWidthClass(schema.form.width)}>
-    <form className="flex min-w-0 flex-col gap-6" onSubmit={(e) => void submit(e)} noValidate>
+    <form className="flex min-w-0 flex-col gap-6" onSubmit={(e) => void submit(false)(e)} noValidate>
       <PageHeader title={title} eyebrow={schema.resource.pluralLabel} description={editing ? t("record.editDescription") : t("record.createDescription")} />
       <VersionBanner schema={schema} />
       <PausedBanner scope={slug} onRecovered={recovered} />
@@ -333,9 +373,14 @@ function RecordForm({
         </CardContent>
       </Card>
       <div className="flex flex-wrap items-center gap-3 border-t border-border pt-5">
-        <Button type="submit" disabled={readOnly || uncertain || busy.size > 0 || save.isPending || form.formState.isSubmitting}>
+        <Button type="submit" disabled={locked}>
           {save.isPending ? t("record.saving") : editing ? t("record.saveChanges") : t("record.create")}
         </Button>
+        {createAnother && (
+          <Button type="button" variant="outline" disabled={locked} onClick={() => void submit(true)()}>
+            {t("record.createAnother")}
+          </Button>
+        )}
         <Link to="/r/$slug" params={{ slug }} className={linkClass}>
           {t("action.cancel")}
         </Link>

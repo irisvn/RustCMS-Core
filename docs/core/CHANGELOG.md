@@ -6,6 +6,16 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `Field::numbered_blanks()` on rich text: `||1||`, `||2||`… are drawn as
+  numbered boxes in the editor, the formula preview and view pages, in text
+  and in formulas. The document and its HTML export are unchanged (vocabulary
+  30, `numberedBlanks` on inputs and rich text entries).
+- `Form::create_another(["subject_id", …])`: a **Create & continue** button on
+  the create form saves the record, then opens an empty create form in place
+  that keeps the values of the named inputs (vocabulary 30,
+  `FormSchema.createAnother`; checked at boot).
+
 ## [0.18.0] — 2026-12-17
 
 ### Security

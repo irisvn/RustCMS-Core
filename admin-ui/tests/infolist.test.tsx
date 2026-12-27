@@ -202,6 +202,16 @@ it("keeps the open tab when the stored values show a tab before it", () => {
   expect(screen.getByRole("tab", { name: "More" })).toHaveAttribute("aria-selected", "true");
 });
 
+it("draws numbered blanks in a document and its outline", () => {
+  const heading = (text: string) => ({ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text }] });
+  draw(
+    list(entry("body", { type: "rich_text_entry", valueType: "json", outline: true, numberedBlanks: true })),
+    { body: { type: "doc", version: 1, content: [heading("Part ||1||")] } },
+  );
+  expect([...document.querySelectorAll(".rich-blank")].map((el) => el.textContent)).toEqual(["1", "1"]);
+  expect(document.body.textContent).not.toContain("||");
+});
+
 it("draws a repeatable entry's rows from the stored list, not as a layout", () => {
   draw({
     columns: 1,

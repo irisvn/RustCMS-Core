@@ -185,7 +185,12 @@ fn response(ctx: &Ctx, page: &dyn DynSettings, stored: &Stored) -> SettingsRespo
         vocabulary_version: VOCABULARY_VERSION,
         group: page.group().to_owned(),
         label: ctx.t(&page.meta().label),
-        form: FormSchema { columns: page.form().columns.max(1), components, width: page.form().width },
+        form: FormSchema {
+            columns: page.form().columns.max(1),
+            components,
+            width: page.form().width,
+            create_another: None,
+        },
         data,
         secrets,
         version: stored.version.to_string(),
@@ -280,6 +285,7 @@ fn input_schema(ctx: &Ctx, field: &SettingField, input: &crate::ui::Input, disab
             .as_deref()
             .map(|spec| Box::new(crate::engine::repeater::rows_schema(spec, &|text| ctx.t(text), disabled, None))),
         rich_nodes: Vec::new(),
+        numbered_blanks: false,
         reacts: false,
         toolbar: None,
         options_from: None,

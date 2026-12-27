@@ -64,7 +64,12 @@ impl<R: Resource> ResourceAdapter<R> {
                     .collect()
             };
             let form = |components: Vec<ComponentSchema>| {
-                (!components.is_empty()).then_some(FormSchema { columns: 1, components, width: Default::default() })
+                (!components.is_empty()).then_some(FormSchema {
+                    columns: 1,
+                    components,
+                    width: Default::default(),
+                    create_another: None,
+                })
             };
             let readable = inputs(None)
                 .into_iter()
@@ -325,6 +330,7 @@ impl<R: Resource> ResourceAdapter<R> {
             integer: false,
             repeater: self.repeater_schema(ctx, input, disabled),
             rich_nodes: self.rich_node_schemas(ctx, &input.name),
+            numbered_blanks: self.field(&input.name).is_some_and(|f| f.numbered_blanks),
             // Never on view pages, nor for a user who cannot change the input (ADR 0043).
             reacts: !disabled && op != SchemaOperation::View && input.reaction.is_some(),
             toolbar: None,
@@ -390,6 +396,7 @@ impl<R: Resource> ResourceAdapter<R> {
             integer: false,
             repeater: None,
             rich_nodes: Vec::new(),
+            numbered_blanks: false,
             reacts: false,
             toolbar: None,
             options_from: None,
@@ -535,6 +542,7 @@ impl<R: Resource> ResourceAdapter<R> {
             integer: false,
             repeater: None,
             rich_nodes: Vec::new(),
+            numbered_blanks: false,
             reacts: false,
             toolbar: None,
             options_from: None,
@@ -604,6 +612,7 @@ impl<R: Resource> ResourceAdapter<R> {
             integer: false,
             repeater: None,
             rich_nodes,
+            numbered_blanks: false,
             reacts: false,
             toolbar: None,
             options_from: None,
@@ -877,6 +886,7 @@ fn pivot_input_schema(
         integer: false,
         repeater: None,
         rich_nodes: Vec::new(),
+        numbered_blanks: false,
         reacts: false,
         toolbar: None,
         options_from: None,
