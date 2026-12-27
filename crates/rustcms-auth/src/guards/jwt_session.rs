@@ -448,6 +448,12 @@ pub async fn prune(db: &DatabaseConnection) -> AppResult<u64> {
     }
 }
 
+/// The sign-in an event is about.
+#[derive(serde::Serialize)]
+struct FamilyMeta<'a> {
+    family: &'a str,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -491,10 +497,4 @@ mod tests {
             assert_eq!(parse_refresh(&bad), None, "{bad}");
         }
     }
-}
-
-/// The sign-in an event is about.
-#[derive(serde::Serialize)]
-struct FamilyMeta<'a> {
-    family: &'a str,
 }
