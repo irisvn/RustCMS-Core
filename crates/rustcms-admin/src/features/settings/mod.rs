@@ -592,6 +592,10 @@ impl<T: SettingsPage> SettingsAdapter<T> {
         }
         let mut form = T::form();
         crate::engine::adapter::check_form_layout(&format!("settings `{group}`"), &form);
+        assert!(
+            form.create_another.is_none(),
+            "settings `{group}`: `create_another` is for resource forms (settings are not created)"
+        );
         let mut used = BTreeSet::new();
         for input in form.inputs() {
             let field = fields

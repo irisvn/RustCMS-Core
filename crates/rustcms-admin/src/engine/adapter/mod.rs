@@ -167,6 +167,11 @@ impl<R: Resource> ResourceAdapter<R> {
             );
             assert!(seen.insert(field.name.as_str()), "resource `{slug}`: field `{}` declared twice", field.name);
             assert!(
+                !field.numbered_blanks || field.rich_text,
+                "resource `{slug}`: field `{}` has numbered blanks but is not `rich_text()`",
+                field.name
+            );
+            assert!(
                 field.rich_nodes.is_empty() || field.rich_text,
                 "resource `{slug}`: field `{}` accepts rich text nodes but is not `rich_text()`",
                 field.name
@@ -263,12 +268,12 @@ impl<R: Resource> ResourceAdapter<R> {
             secrets.insert(field.name.clone(), secrets::SecretField { kind, column });
         }
 
-        // A form without components is generated from the fields, keeping its options (width).
+        // A form without components is generated from the fields, keeping its options (width, create another).
         let declared = R::form();
         // A generated form places each virtual field at its end (below).
         let generated = declared.components.is_empty();
         let mut form = if declared.components.is_empty() {
-            Form { width: declared.width, ..auto_form(&fields, &columns) }
+            Form { width: declared.width, create_another: declared.create_another, ..auto_form(&fields, &columns) }
         } else {
             declared
         };
@@ -360,6 +365,7 @@ impl<R: Resource> ResourceAdapter<R> {
             );
         }
         check_form_layout(&format!("resource `{slug}`"), &form);
+        check_create_another(slug, &form);
         let static_options = input::static_options(slug, &mut form, &fields, &columns);
         let number_bounds = input::number_bounds(slug, &form, &columns);
         let conditions = input::form_conditions(slug, &form, &columns, &secrets, &fields);
@@ -898,7 +904,27 @@ fn check_filter_default(slug: &str, filter: &crate::ui::TableFilter, kind: Field
     }
 }
 
-/// One input per field, by column type.
+/// The inputs a form keeps for the next record ([`Form::create_another`]):
+/// inputs of the form whose value is the record's own.
+fn check_create_another(slug: &str, form: &Form) {
+    let mut seen = HashSet::new();
+    for name in form.create_another.iter().flatten() {
+        let here = format!("resource `{slug}`: `create_another` keeps `{name}`");
+        assert!(seen.insert(name.as_str()), "{here} twice");
+        let input = form.inputs().into_iter().find(|i| i.name == *name);
+        let input = input.unwrap_or_else(|| panic!("{here}, which is not an input of the form"));
+        assert!(
+            !matches!(input.kind, InputType::Secret | InputType::SecretMap),
+            "{here}, an encrypted field (its value is never shown again)"
+        );
+        assert!(input.mode != Some("password"), "{here}, a password (each record has its own)");
+        assert!(
+            input.kind != InputType::BelongsToMany && !input.repeater.as_ref().is_some_and(|r| r.relationship),
+            "{here}, which holds other records (a belongs-to-many input or a relationship repeater)"
+        );
+    }
+}
+
 /// The layout rules of a form ([`check_layouts`]), and prefixes and suffixes
 /// on text inputs only. `owner` names the form in messages (`resource `posts``).
 pub(crate) fn check_form_layout(owner: &str, form: &Form) {
@@ -1038,6 +1064,7 @@ fn check_virtual_input(slug: &str, input: &Input, names: &HashSet<&'static str>,
     );
 }
 
+/// One input per field, by column type.
 fn auto_form<C>(fields: &[Field], columns: &HashMap<String, ColumnInfo<C>>) -> Form {
     let inputs = fields
         .iter()

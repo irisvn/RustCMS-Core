@@ -188,7 +188,7 @@ impl Resource for EntryResource {
     }
 
     fn form() -> Form {
-        Form::new().schema(components![
+        Form::new().create_another(["group_id", "category", "topic", "hint"]).schema(components![
             TextInput::make("title"),
             SelectInput::make("group_id"),
             SelectInput::make("category").options([("fruit", "Fruit"), ("veg", "Veg"), ("group", "Group")]),
@@ -804,4 +804,40 @@ db_test!(the_contract_of_computed_options, |db: TestDb| async move {
         support::contract("options-fn.options.json", &serde_json::to_value(&answer).unwrap());
         support::contract("options-fn.failed.json", &serde_json::to_value(&failed).unwrap());
     }
+});
+
+#[test]
+#[should_panic(expected = "`create_another` keeps `nope`, which is not an input of the form")]
+fn a_form_keeps_only_its_own_inputs() {
+    boot(|| Form::new().create_another(["nope"]).schema(components![TextInput::make("title")]));
+}
+
+#[test]
+#[should_panic(expected = "`create_another` keeps `title` twice")]
+fn a_form_keeps_an_input_once() {
+    boot(|| Form::new().create_another(["title", "title"]).schema(components![TextInput::make("title")]));
+}
+
+#[test]
+#[should_panic(expected = "`create_another` keeps `title`, a password")]
+fn a_form_keeps_no_password() {
+    boot(|| Form::new().create_another(["title"]).schema(components![TextInput::make("title").password()]));
+}
+
+db_test!(the_create_form_names_the_values_it_keeps, |db: TestDb| async move {
+    let registry = registry(&db).await;
+    let entries = registry.get("option_entries").unwrap();
+    let form = async |ctx: &Ctx, op| serde_json::to_value(entries.schema(ctx, op, None).await.unwrap().form).unwrap();
+    let ctx = Ctx::new(db.conn().clone(), support::admin(), registry.clone());
+    assert_eq!(
+        form(&ctx, SchemaOperation::Create).await["createAnother"],
+        json!(["group_id", "category", "topic", "hint"])
+    );
+    // An input the user does not get, or may not read back (`hint`), is not named.
+    let ctx = Ctx::new(db.conn().clone(), editor(), registry.clone());
+    let shown = form(&ctx, SchemaOperation::Create).await;
+    assert!(!shown["components"].to_string().contains("group_id"), "{shown}");
+    assert_eq!(shown["createAnother"], json!(["category", "topic"]));
+    // Not a create form: nothing.
+    assert_eq!(form(&ctx, SchemaOperation::View).await.get("createAnother"), None);
 });

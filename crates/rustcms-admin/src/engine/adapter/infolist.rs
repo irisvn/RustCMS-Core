@@ -576,6 +576,7 @@ impl<R: Resource> ResourceAdapter<R> {
         let mut schema = entry_schema(entry, &label, value_type, relationship, link, computed, &t);
         if entry.kind == EntryType::RichTextEntry {
             schema.rich_nodes = self.rich_node_schemas(ctx, &entry.name);
+            schema.numbered_blanks = self.field(&entry.name).is_some_and(|f| f.numbered_blanks);
         }
         // Rich text in JSON rows: the nodes of the rows' editors (ADR 0044).
         if entry.kind == EntryType::RepeatableEntry {
@@ -712,6 +713,7 @@ fn entry_schema(
         format: d.date_format.clone(),
         outline: d.outline,
         rich_nodes: Vec::new(),
+        numbered_blanks: false,
         relationship: relationship.map(|resource| Relationship { resource }),
         computed,
         link,

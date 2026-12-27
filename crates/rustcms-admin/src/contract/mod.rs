@@ -13,7 +13,7 @@ use crate::ui::{
 /// Version of the schema structure.
 pub const SCHEMA_VERSION: u32 = 2;
 /// Version of the component, column and filter vocabulary.
-pub const VOCABULARY_VERSION: u32 = 29;
+pub const VOCABULARY_VERSION: u32 = 30;
 
 /// Navigation entry and identity of a resource.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -233,6 +233,11 @@ pub struct InputSchema {
     #[cfg_attr(feature = "ts", ts(as = "Option<Vec<RichNodeSchema>>", optional))]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rich_nodes: Vec<RichNodeSchema>,
+    /// Rich text: `||1||`, `||2||`… are shown as numbered boxes (vocabulary
+    /// 30); absent when not.
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub numbered_blanks: bool,
 }
 
 /// An application node a rich text document may hold (vocabulary 18, ADR
@@ -464,6 +469,16 @@ pub enum ComponentSchema {
     Entry(EntrySchema),
 }
 
+/// Whether an input named `name` whose value the user may read is among
+/// `components`, at any depth.
+pub(crate) fn holds_readable_input(components: &[ComponentSchema], name: &str) -> bool {
+    components.iter().any(|component| match component {
+        ComponentSchema::Input(input) => input.name == name && !input.write_only,
+        ComponentSchema::Layout(layout) => holds_readable_input(&layout.components, name),
+        ComponentSchema::Entry(_) => false,
+    })
+}
+
 /// An entry of an infolist (vocabulary 14, ADR 0039): how a value is shown
 /// on a view page. Options absent when unset.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -564,6 +579,11 @@ pub struct EntrySchema {
     #[cfg_attr(feature = "ts", ts(as = "Option<Vec<RichNodeSchema>>", optional))]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rich_nodes: Vec<RichNodeSchema>,
+    /// Rich text: `||1||`, `||2||`… are shown as numbered boxes (vocabulary
+    /// 30); absent when not.
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub numbered_blanks: bool,
     /// Related resource (relation entries; the title is the record's `labels[name]`).
     #[cfg_attr(feature = "ts", ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -766,6 +786,12 @@ pub struct FormSchema {
     #[cfg_attr(feature = "ts", ts(as = "Option<FormWidth>", optional))]
     #[serde(skip_serializing_if = "FormWidth::is_default")]
     pub width: FormWidth,
+    /// On a create form with `Form::create_another`: the inputs whose values
+    /// the next form keeps (possibly none). Absent: no such button
+    /// (vocabulary 30).
+    #[cfg_attr(feature = "ts", ts(optional))]
+    #[serde(rename = "createAnother", skip_serializing_if = "Option::is_none")]
+    pub create_another: Option<Vec<String>>,
 }
 
 /// A table column.

@@ -156,13 +156,14 @@ impl<R: Resource> ResourceAdapter<R> {
                     integer: false,
                     repeater: None,
                     rich_nodes: Vec::new(),
+                    numbered_blanks: false,
                     reacts: false,
                     toolbar: None,
                     options_from: None,
                 })
             })
             .collect();
-        Some(FormSchema { columns: 1, components, width: Default::default() })
+        Some(FormSchema { columns: 1, components, width: Default::default(), create_another: None })
     }
 }
 

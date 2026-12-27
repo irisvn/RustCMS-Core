@@ -64,17 +64,43 @@ pub struct Form {
     pub(crate) columns: u8,
     pub(crate) components: Vec<Component>,
     pub(crate) width: FormWidth,
+    pub(crate) create_another: Option<Vec<String>>,
 }
 
 impl Form {
     /// Empty one-column form.
     pub fn new() -> Self {
-        Self { columns: 1, components: Vec::new(), width: FormWidth::Default }
+        Self { columns: 1, components: Vec::new(), width: FormWidth::Default, create_another: None }
     }
 
     /// How wide the record's page is (default: [`FormWidth::Default`]).
     pub fn width(mut self, width: FormWidth) -> Self {
         self.width = width;
+        self
+    }
+
+    /// Adds a **Create & continue** button to the create form: it saves the
+    /// record, then opens an empty create form that keeps the values of the
+    /// inputs `keep` (none for an empty list). For entering many records in a
+    /// row that share some values.
+    ///
+    /// ```
+    /// use rustcms_admin::*;
+    ///
+    /// let form = Form::new()
+    ///     .create_another(["category_id", "status"])
+    ///     .schema(components![SelectInput::make("category_id"), SelectInput::make("status"), TextInput::make("title")]);
+    /// ```
+    ///
+    /// Boot refuses a name that is not an input of the form, an encrypted
+    /// field, a password input, a belongs-to-many input and a relationship repeater. Resource
+    /// forms only (settings refuse it).
+    pub fn create_another<I, S>(mut self, keep: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.create_another = Some(keep.into_iter().map(Into::into).collect());
         self
     }
 

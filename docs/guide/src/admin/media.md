@@ -520,6 +520,29 @@ inside the text keeps no mark (bold, a link): the document cannot hold one on
 it. A formula on its own line dropped or pasted into a callout becomes one
 inside a paragraph (a callout cannot hold one on its own line).
 
+### Numbered blanks
+
+For fill-in-the-blank questions, a rich text field can draw `||1||`, `||2||`…
+as numbered boxes, in text and inside formulas (`||1|| \times 2 = 4`,
+`\frac{||1||}{4}`):
+
+```rust
+Field::column(question::Column::Content).rich_text().numbered_blanks(),
+```
+
+- Only the panel's drawing changes (editor, formula preview, view page). The
+  document keeps `||1||` as typed: a frontend finds it in the text or the
+  LaTeX and puts its own input there. The HTML export is unchanged.
+- In the editor's text the box holds the typed `||1||`, so it can be edited;
+  in formulas and on view pages it holds the number.
+- A blank is two bars, a whole number from 1, two bars, without spaces, in
+  formulas too; an exponent or index may follow (`||1||^2`). One
+  that is not complete keeps its bars, which shows a typing mistake: write
+  `x^{||1||}` and `\frac{||1||}{4}`, not `x^||1||` or `\frac||1||4`.
+- The server checks no number: match them with your answers in a hook.
+- Code is left as it is. Fields without `numbered_blanks()` draw the bars, as
+  do the editors of repeater rows and of extensions.
+
 ### Application elements
 
 An application can declare its own elements: a blank in a fill-in-the-blank

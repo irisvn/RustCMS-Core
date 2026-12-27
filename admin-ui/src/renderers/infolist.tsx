@@ -1,6 +1,7 @@
 // Renders an infolist (ADR 0039): a record's view page, or a panel page's
 // data, drawn by entries in the form's layouts. Unknown (newer) entry types
 // fall back to text instead of breaking the page.
+import { BlankText, NumberedBlanks } from "./rich-text-blanks";
 import { Check, Copy } from "lucide-react";
 import { useMemo, useState } from "react";
 import type * as React from "react";
@@ -209,7 +210,7 @@ function Shown({ entry, value, ctx }: { entry: EntrySchema; value: JsonValue; ct
       // A legacy value that is text (stored before the field held documents): shown as it is.
       if (!doc && typeof value === "string") return <Raw value={value} />;
       if (!doc) return <p className="text-sm text-muted-foreground">{t("rich.cannotShow")}</p>;
-      return <>{entry.outline && <Outline nodes={doc.content} />}<RichTextView doc={doc} nodes={entry.richNodes} /></>;
+      return <NumberedBlanks.Provider value={entry.numberedBlanks ?? false}>{entry.outline && <Outline nodes={doc.content} />}<RichTextView doc={doc} nodes={entry.richNodes} /></NumberedBlanks.Provider>;
     }
     default:
       // Text, computed and unknown (newer) entries.
@@ -313,7 +314,7 @@ function Outline({ nodes }: { nodes?: DocNode[] }) {
   return (
     <nav aria-label={t("entry.outline")} className="mb-3 rounded-md border border-border p-3">
       <ul className="space-y-1">
-        {headings.map((h, i) => <li key={i} style={{ paddingInlineStart: `${(Math.min(h.level, 4) - 1) * 0.75}rem` }}>{h.text}</li>)}
+        {headings.map((h, i) => <li key={i} style={{ paddingInlineStart: `${(Math.min(h.level, 4) - 1) * 0.75}rem` }}><BlankText text={h.text} /></li>)}
       </ul>
     </nav>
   );

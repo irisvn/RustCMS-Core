@@ -1,5 +1,6 @@
 // Renders a form schema: layouts and inputs from the vocabulary. Unknown types
 // fall back to a read-only rendering instead of breaking the page.
+import { NumberedBlanks } from "./rich-text-blanks";
 import { Controller, useWatch, type Control, type FieldErrors } from "react-hook-form";
 import { ChevronDown, Plus, X } from "lucide-react";
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -618,7 +619,7 @@ export function Widget({ id, input, ctx, value, onChange, onBlur, disabled, inva
     case "file_upload":
       return <FileUploadWidget id={id} input={input} value={value} onChange={onChange} disabled={disabled} invalid={invalid} describedBy={describedBy} onBusy={(busy) => ctx.onBusy?.(input.name, busy)} />;
     case "rich_editor":
-      return <RichEditorWidget id={id} label={input.label} value={text} onChange={onChange} disabled={disabled} invalid={invalid} describedBy={describedBy} nullable={input.nullable} onBusy={(busy) => ctx.onBusy?.(input.name, busy)} nodes={input.richNodes} collection={input.collection} toolbar={input.toolbar} />;
+      return <NumberedBlanks.Provider value={input.numberedBlanks ?? false}><RichEditorWidget id={id} label={input.label} value={text} onChange={onChange} disabled={disabled} invalid={invalid} describedBy={describedBy} nullable={input.nullable} onBusy={(busy) => ctx.onBusy?.(input.name, busy)} nodes={input.richNodes} collection={input.collection} toolbar={input.toolbar} /></NumberedBlanks.Provider>;
     case "custom":
       return <CustomField id={id} input={input} value={text} onChange={onChange} disabled={disabled} invalid={invalid} describedBy={describedBy} />;
     case "virtual":

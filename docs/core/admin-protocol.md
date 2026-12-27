@@ -220,6 +220,15 @@ does not parse read-only. The server refuses invalid formulas
 and block formulas in callouts (`document_structure`). Clients built before
 version 4 read such documents read-only.
 
+Vocabulary 30 adds `FormSchema.createAnother` on create forms with
+`Form::create_another`: the names of the inputs whose values the next form
+keeps (possibly none), only those the user gets in this form. The panel then
+shows a second submit button: same `POST`, then a new create form in place.
+Absent: no such button.
+`numberedBlanks: true` on a rich text input and entry
+(`Field::numbered_blanks`): the panel draws `||n||` as a numbered box; the
+document is unchanged.
+
 Vocabulary 29 adds filter defaults and date presets (ADR 0050): a filter
 may carry `default`, `{in: [value]}` (select, one query value), `{eq: bool}`
 (ternary) or `{range}` (date range), and a date range filter `presets`, a

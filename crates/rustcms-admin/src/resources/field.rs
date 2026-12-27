@@ -42,6 +42,8 @@ pub struct Field {
     pub(crate) rich_text: bool,
     /// Application nodes a rich text field accepts (`app.*`).
     pub(crate) rich_nodes: Vec<String>,
+    /// `||1||`, `||2||`… are drawn as numbered boxes (rich text).
+    pub(crate) numbered_blanks: bool,
     /// Media collection of the files uploaded through this field.
     pub(crate) collection: Option<String>,
     pub(crate) label: Option<String>,
@@ -78,6 +80,7 @@ impl Field {
             media: None,
             rich_text: false,
             rich_nodes: Vec::new(),
+            numbered_blanks: false,
             collection: None,
             label: None,
             audit_redact: false,
@@ -239,6 +242,18 @@ impl Field {
     /// declared.
     pub fn nodes<S: Into<String>>(mut self, names: impl IntoIterator<Item = S>) -> Self {
         self.rich_nodes.extend(names.into_iter().map(Into::into));
+        self
+    }
+
+    /// Draws `||1||`, `||2||`… as numbered boxes in this rich text field: the
+    /// blanks of a fill-in-the-blank question, in text and in formulas. Only
+    /// how the panel shows them changes: the document keeps what was typed,
+    /// and the server checks no number.
+    ///
+    /// # Panics
+    /// At boot, on a field that is not rich text.
+    pub fn numbered_blanks(mut self) -> Self {
+        self.numbered_blanks = true;
         self
     }
 

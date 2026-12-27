@@ -123,6 +123,12 @@
         "valueType": "i64",
         "writeOnly": true
       }
+    ],
+    "createAnother": [
+      "group_id",
+      "category",
+      "topic",
+      "hint"
     ]
   },
   "operation": "create",
@@ -209,5 +215,5 @@
     ],
     "searchable": false
   },
-  "vocabularyVersion": 29
+  "vocabularyVersion": 30
 }

@@ -307,6 +307,8 @@ body:has(dialog[open]) {
 .rich-app-block { display: block; margin: 0.5rem 0; }
 /* Formulas (MathML, drawn by the browser): a math font where the system has one. */
 .rich-math { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", math; font-size: 1.1em; }
+.rich-blank { display: inline-block; min-width: 1.75em; padding: 0 0.35em; border: 1.5px solid var(--color-ring); border-radius: 0.25rem; background: var(--color-muted); font-family: inherit; font-weight: 600; line-height: 1.4; text-align: center; }
+.rich-math .rich-blank { margin: 0 0.15em; }
 .rich-math-node { display: inline-block; vertical-align: middle; white-space: normal; cursor: default; }
 .rich-math-block, .rich-math-node.rich-math-block { display: block; margin: 0.75rem 0; overflow-x: auto; text-align: center; }
 .rich-math[data-selected], .rich-math-invalid[data-selected] { outline: 2px solid var(--color-ring); outline-offset: 2px; border-radius: 0.25rem; }

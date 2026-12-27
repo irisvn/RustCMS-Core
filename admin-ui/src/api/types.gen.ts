@@ -450,7 +450,12 @@ optionsFrom?: OptionsFromSchema,
  * Rich text: the application nodes the document may hold (vocabulary
  * 18, ADR 0042); absent when none.
  */
-richNodes?: Array<RichNodeSchema>, };
+richNodes?: Array<RichNodeSchema>, 
+/**
+ * Rich text: `||1||`, `||2||`… are shown as numbered boxes (vocabulary
+ * 30); absent when not.
+ */
+numberedBlanks?: boolean, };
 
 export type LayoutSchema = { 
 /**
@@ -594,6 +599,11 @@ outline?: boolean,
  * (vocabulary 18).
  */
 richNodes?: Array<RichNodeSchema>, 
+/**
+ * Rich text: `||1||`, `||2||`… are shown as numbered boxes (vocabulary
+ * 30); absent when not.
+ */
+numberedBlanks?: boolean, 
 /**
  * Related resource (relation entries; the title is the record's `labels[name]`).
  */
@@ -1029,7 +1039,13 @@ components: Array<ComponentSchema>,
 /**
  * How wide the record's page is (absent: the default; vocabulary 11).
  */
-width?: FormWidth, };
+width?: FormWidth, 
+/**
+ * On a create form with `Form::create_another`: the inputs whose values
+ * the next form keeps (possibly none). Absent: no such button
+ * (vocabulary 30).
+ */
+createAnother?: Array<string>, };
 
 export type ColumnSchema = { 
 /**

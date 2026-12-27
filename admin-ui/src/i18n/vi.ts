@@ -547,6 +547,8 @@ export const vi: Record<keyof typeof en, string> = {
   "record.saving": "Đang lưu…",
   "record.saveChanges": "Lưu thay đổi",
   "record.create": "Tạo",
+  "record.createAnother": "Tạo & tiếp tục",
+  "record.createdNext": "Đã tạo. Bạn có thể nhập bản ghi tiếp theo.",
   "record.details": "Chi tiết bản ghi",
   "record.back": "← Quay lại {resource}",
   "record.cannotUndo": "Không thể hoàn tác.",

@@ -548,6 +548,8 @@ export const en = {
   "record.saving": "Saving…",
   "record.saveChanges": "Save changes",
   "record.create": "Create",
+  "record.createAnother": "Create & continue",
+  "record.createdNext": "Created. You can enter the next one.",
   "record.details": "Record details",
   "record.back": "← Back to {resource}",
   "record.cannotUndo": "This cannot be undone.",

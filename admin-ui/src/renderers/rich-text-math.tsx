@@ -5,31 +5,44 @@
 import { Node } from "@tiptap/core";
 import { Plugin } from "@tiptap/pm/state";
 import { ReactNodeViewRenderer, type ReactNodeViewProps } from "@tiptap/react";
-import { createElement, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createElement, useContext, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Label, Textarea } from "@/components/ui/input";
 import { useT } from "@/i18n";
 import { type FormulaErrorCode, type MathNode, checkFormula, plainOf } from "@/lib/math";
+import { type FormulaBlank, rowBlanks, splitBlanks } from "@/lib/blanks";
+import { NumberedBlanks } from "./rich-text-blanks";
 import { Wrapper } from "./rich-text-app";
 
 export const FORMULA_NODES = ["math", "mathBlock"] as const;
 export type FormulaKind = (typeof FORMULA_NODES)[number];
 
 /** A node of the parsed formula as React MathML elements. */
-function element(node: MathNode, key?: number): React.ReactNode {
+function element(node: MathNode, blanks: boolean, key?: number): React.ReactNode {
+  const box = (number: string, i: number) => createElement("mtext", { key: i, className: "rich-blank", "data-blank": number }, number);
+  const scripted = (base: React.ReactNode, sub: MathNode | undefined, sup: MathNode | undefined, key?: number) =>
+    createElement(sub && sup ? "msubsup" : sub ? "msub" : "msup", { key }, base, sub && element(sub, blanks, 1), sup && element(sup, blanks, 2));
+  const item = (part: MathNode | FormulaBlank, i: number) => {
+    if (!("blank" in part)) return element(part, blanks, i);
+    return part.sub || part.sup ? scripted(box(part.blank, 0), part.sub, part.sup, i) : box(part.blank, i);
+  };
   switch (node.kind) {
     case "number": return createElement("mn", { key }, node.text);
     case "identifier": return createElement("mi", { key }, node.text);
     case "operator": return createElement("mo", { key }, node.text);
-    case "text": return createElement("mtext", { key }, node.text);
-    case "row": return createElement("mrow", { key }, node.items.map((item, i) => element(item, i)));
-    case "fraction": return createElement("mfrac", { key }, element(node.over, 0), element(node.under, 1));
-    case "sqrt": return createElement("msqrt", { key }, element(node.inner, 0));
-    case "scripts": {
-      const tag = node.sub && node.sup ? "msubsup" : node.sub ? "msub" : "msup";
-      return createElement(tag, { key }, element(node.base, 0), node.sub && element(node.sub, 1), node.sup && element(node.sup, 2));
+    case "text": {
+      const parts = blanks ? splitBlanks(node.text) : [];
+      if (parts.length > 1 || typeof parts[0] === "object") {
+        return createElement("mrow", { key }, parts.map((part, i) =>
+          typeof part === "string" ? createElement("mtext", { key: i }, part) : box(part.blank, i)));
+      }
+      return createElement("mtext", { key }, node.text);
     }
+    case "row": return createElement("mrow", { key }, (blanks ? rowBlanks(node.items) : node.items).map((part, i) => item(part, i)));
+    case "fraction": return createElement("mfrac", { key }, element(node.over, blanks, 0), element(node.under, blanks, 1));
+    case "sqrt": return createElement("msqrt", { key }, element(node.inner, blanks, 0));
+    case "scripts": return scripted(element(node.base, blanks, 0), node.sub, node.sup, key);
   }
 }
 
@@ -39,6 +52,7 @@ function element(node: MathNode, key?: number): React.ReactNode {
  */
 export function MathView({ latex, block = false, selected = false }: { latex: string; block?: boolean; selected?: boolean }) {
   const t = useT();
+  const blanks = useContext(NumberedBlanks);
   const checked = useMemo(() => checkFormula(latex), [latex]);
   if ("error" in checked) {
     return (
@@ -50,7 +64,7 @@ export function MathView({ latex, block = false, selected = false }: { latex: st
   return createElement(
     "math",
     { display: block ? "block" : "inline", displaystyle: "true", className: "rich-math", "data-selected": selected || undefined },
-    element(checked.tree),
+    element(checked.tree, blanks),
   );
 }
 
