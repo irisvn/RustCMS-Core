@@ -6,6 +6,11 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+- ammonia 4.2.7 (RUSTSEC-2026-0716: XSS through `href` on a `set` tag inside
+  `math`; the panel's allowlist has neither tag). 4.2.5 was yanked, so new
+  applications did not resolve; newer than two weeks, as a security exception.
+
 ### Added
 - `Field::numbered_blanks()` on rich text: `||1||`, `||2||`… are drawn as
   numbered boxes in the editor, the formula preview and view pages, in text
