@@ -691,6 +691,54 @@ export const SHOTS = [
     path: '/r/categories/records/1',
     element: 'main div.rounded-xl:has(dt:text-is("Its posts"))',
   },
+  // admin/forms.md: the form after Create & continue (writes one quiz question).
+  {
+    id: 'admin/forms-create-another',
+    site: 'lms',
+    path: '/r/quiz_questions/create',
+    actions: async (page) => {
+      const main = page.getByRole('main')
+      const lesson = main.getByRole('combobox', { name: /^Lesson/ })
+      await lesson.click()
+      await page.locator('[role=option]').first().click()
+      await main.getByRole('combobox', { name: /^Kind/ }).selectOption({ label: 'Fill in the blanks' })
+      await main.getByRole('textbox', { name: /^Prompt/ }).fill('A variable is declared with ____.')
+      await main.getByRole('button', { name: 'Create & continue' }).click()
+      await page.waitForFunction(() => document.querySelector('main textarea')?.value === '')
+    },
+    settle: 1500,
+  },
+  // admin/media.md: numbered blanks, in text and in formulas (written to the local LMS, then shown).
+  {
+    id: 'admin/rich-text-blanks',
+    site: 'lms',
+    path: '/r/news/records/1',
+    element: 'main dl:has(dt:text-is("Body"))',
+    actions: async (page) => {
+      await page.evaluate(async () => {
+        const text = (t) => ({ type: 'text', text: t })
+        const math = (latex) => ({ type: 'math', attrs: { latex } })
+        const p = (...content) => ({ type: 'paragraph', content })
+        const body = {
+          type: 'doc',
+          version: 4,
+          content: [
+            p(text('Fill in the blanks: Rust checks every ||1|| at compile time, and a value has one ||2||.')),
+            p(text('Then complete '), math('||3|| \\times 2 = 14'), text(' and '), math('\\frac{||4||}{4} = 5'), text('.')),
+          ],
+        }
+        const { csrfToken } = await (await fetch('/admin/api/auth/csrf')).json()
+        const saved = await fetch('/admin/api/resources/news/records/1', {
+          method: 'PATCH',
+          headers: { 'X-CSRF-Token': csrfToken, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ body }),
+        })
+        if (!saved.ok) throw new Error(`saving the sample content: ${saved.status}`)
+      })
+      await page.reload()
+      await page.locator('main math').nth(1).waitFor()
+    },
+  },
   // examples/lms (enrollment progress and a withdrawal set up for the shots).
   { id: 'admin/slot', site: 'lms', path: '/r/courses/records/1', waitFor: 'text=Average progress' },
   { id: 'admin/custom-cell', site: 'lms', path: '/r/enrollments', settle: 1000 },

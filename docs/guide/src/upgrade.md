@@ -29,6 +29,18 @@
    To upgrade to another version than the command's, install that command
    first (`rustcms self-update --version vX.Y.Z`).
 
+## From 0.18.0 to 0.18.1
+
+No migration, and nothing to change in the code. 0.18.0 pins `ammonia` 4.2.5,
+since yanked from crates.io: an application with a `Cargo.lock` still builds,
+one without it (or after `cargo update`) does not resolve; 0.18.1 pins 4.2.7.
+An application that pins `ammonia` itself moves to `=4.2.7`.
+
+The panel changes only where a form calls `create_another` or a field
+`numbered_blanks()`. The SDK's `VERSION` is 0.18.1 and its `ui` stays 6.
+**Rollback:** install 0.18.0 again, keeping its `Cargo.lock`, and remove those
+two calls; documents holding `||1||` need nothing.
+
 ## From 0.17.0 to 0.18.0
 
 No migration. One change to the API: `DynResource::counted` takes the panel's

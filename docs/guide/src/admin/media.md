@@ -530,6 +530,8 @@ as numbered boxes, in text and inside formulas (`||1|| \times 2 = 4`,
 Field::column(question::Column::Content).rich_text().numbered_blanks(),
 ```
 
+![A news article of the LMS example: numbered boxes in a sentence and inside two formulas](/img/admin/rich-text-blanks.webp)
+
 - Only the panel's drawing changes (editor, formula preview, view page). The
   document keeps `||1||` as typed: a frontend finds it in the text or the
   LaTeX and puts its own input there. The HTML export is unchanged.
