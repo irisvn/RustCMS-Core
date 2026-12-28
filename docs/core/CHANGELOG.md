@@ -6,6 +6,8 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.18.1] — 2026-12-28
+
 ### Security
 - ammonia 4.2.7 (RUSTSEC-2026-0716: XSS through `href` on a `set` tag inside
   `math`; the panel's allowlist has neither tag). 4.2.5 was yanked, so new
@@ -15,11 +17,13 @@ All notable changes are documented here. The format follows
 - `Field::numbered_blanks()` on rich text: `||1||`, `||2||`… are drawn as
   numbered boxes in the editor, the formula preview and view pages, in text
   and in formulas. The document and its HTML export are unchanged (vocabulary
-  30, `numberedBlanks` on inputs and rich text entries).
+  30, `numberedBlanks` on inputs and rich text entries). Used by the LMS
+  example's news.
 - `Form::create_another(["subject_id", …])`: a **Create & continue** button on
   the create form saves the record, then opens an empty create form in place
   that keeps the values of the named inputs (vocabulary 30,
-  `FormSchema.createAnother`; checked at boot).
+  `FormSchema.createAnother`; checked at boot). Used by the LMS example's
+  quiz questions.
 
 ## [0.18.0] — 2026-12-17
 

@@ -471,6 +471,8 @@ Form::new().create_another(["subject_id", "skill_id", "status"]).schema(componen
 ])
 ```
 
+![The LMS example's quiz question form after Create & continue: the lesson and the kind are kept, the prompt is empty](/img/admin/forms-create-another.webp)
+
 - **Create** works as before and opens the record. A refused save keeps the
   form as it is, whichever button was used.
 - The kept values are in the browser only, until the user leaves the page.

@@ -38,7 +38,8 @@ impl Resource for QuizQuestionResource {
 
     // #region quiz-form
     fn form() -> Form {
-        Form::new().schema(components![
+        // Create & continue: the next question starts in the same lesson, of the same kind.
+        Form::new().create_another(["lesson_id", "kind"]).schema(components![
             SelectInput::make("lesson_id"),
             SelectInput::make("kind").options(kinds()),
             Textarea::make("prompt"),

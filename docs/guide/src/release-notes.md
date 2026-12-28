@@ -1,7 +1,24 @@
 # Release notes
 
-RustCMS is in pre-release. The current version is **0.18.0**; 0.1.0-alpha.0
+RustCMS is in pre-release. The current version is **0.18.1**; 0.1.0-alpha.0
 was the first published one.
+
+## 0.18.1
+
+No migration and no change to make in an application
+([upgrade guide](upgrade.md#from-0180-to-0181)). New applications could not
+resolve 0.18.0's dependencies any more: use this version.
+
+- **Security**: ammonia 4.2.7, for an advisory in HTML sanitizing
+  (RUSTSEC-2026-0716; the panel's allowlist has neither of the tags it is
+  about). The version 0.18.0 pins, 4.2.5, was yanked from crates.io.
+- **Create & continue**: `Form::create_another(["lesson_id", "kind"])` adds a
+  button that saves the record and opens the next create form with the values
+  of those inputs kept
+  ([several records in a row](admin/forms.md#creating-several-records-in-a-row)).
+- **Numbered blanks**: `Field::numbered_blanks()` draws `||1||`, `||2||`… in
+  rich text as numbered boxes, in text and in formulas, for fill-in-the-blank
+  questions ([numbered blanks](admin/media.md#numbered-blanks)).
 
 ## 0.18.0
 

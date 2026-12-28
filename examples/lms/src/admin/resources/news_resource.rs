@@ -57,7 +57,8 @@ impl Resource for NewsResource {
         vec![
             Field::column(news::Column::Title).required().searchable().sortable().max_length(200),
             Field::column(news::Column::Slug).searchable().max_length(200),
-            Field::column(news::Column::Body).rich_text(),
+            // An article may hold an exercise: `||1||` is drawn as a numbered box.
+            Field::column(news::Column::Body).rich_text().numbered_blanks(),
             Field::column(news::Column::Cover).media().accept(&["image/*"]).collection("news-covers"),
             Field::column(news::Column::CategoryId).belongs_to("categories").filterable(),
             Field::column(news::Column::AuthorId).guarded(),
